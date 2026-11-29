@@ -1,8 +1,19 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import confetti from 'canvas-confetti';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { GAMES } from '../engine';
 import { normalizeReferralSettings } from '../utils/referralConfig';
+import {
+  OTP_COOLDOWN_SECONDS,
+  OtpOperationType,
+  buildClientFingerprint,
+  createOtpIdempotencyKey,
+  getAppAuthEnvironment,
+  getRemainingOtpCooldown,
+  normalizeAuthEmail,
+  setOtpCooldown,
+  validateOtpRecipientEmail,
+} from '../utils/authEmailGuard';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const LotteryContext = createContext<any>(null);
@@ -1924,18 +1935,105 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     return res;
   };
 
-  const signupWithEmail = async (email, password, username) => {
-    const res = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          username: username ? username.trim() : (email ? email.split('@')[0] : 'user'),
-          full_name: username ? username.trim() : (email ? email.split('@')[0] : 'user')
+  const dispatchGuardedOtpRequest = async (
+    action: OtpOperationType,
+    email: string,
+    payload: { password?: string; username?: string } = {}
+  ) => {
+    const emailCheck = validateOtpRecipientEmail(email);
+    if (!emailCheck.valid) {
+      return {
+        ok: false,
+        data: { user: null, session: null },
+        error: new Error(emailCheck.error || 'Invalid recipient email address.'),
+        reasonCode: emailCheck.reasonCode,
+        retryAfterSeconds: 0,
+      };
+    }
+
+    const cleanEmail = emailCheck.cleanEmail;
+    const localCooldown = getRemainingOtpCooldown(action, cleanEmail);
+    if (localCooldown > 0) {
+      return {
+        ok: false,
+        data: { user: null, session: null },
+        error: new Error(`Please wait ${localCooldown} seconds before requesting another verification code.`),
+        reasonCode: 'COOLDOWN_ACTIVE',
+        retryAfterSeconds: localCooldown,
+      };
+    }
+
+    const idempotencyKey = createOtpIdempotencyKey(action, cleanEmail);
+    const sourceEnv = getAppAuthEnvironment();
+    const dryRun = sourceEnv !== 'production';
+
+    try {
+      const response = await fetch(`${supabaseUrl}/functions/v1/auth-otp-gateway`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+          'x-idempotency-key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          action,
+          email: cleanEmail,
+          password: payload.password,
+          username: payload.username,
+          idempotencyKey,
+          sourceEnv,
+          dryRun,
+          clientFingerprint: buildClientFingerprint(),
+        }),
+      });
+
+      const result = await response.json().catch(() => ({}));
+      const retryAfter = Number(result?.retryAfterSeconds || 0);
+
+      if (!response.ok || !result?.success) {
+        if (retryAfter > 0) {
+          setOtpCooldown(action, retryAfter, cleanEmail);
         }
+        return {
+          ok: false,
+          data: { user: null, session: null },
+          error: new Error(result?.error || 'Unable to send verification code right now.'),
+          reasonCode: result?.reasonCode || 'OTP_DISPATCH_BLOCKED',
+          retryAfterSeconds: retryAfter,
+          sandbox: Boolean(result?.sandbox),
+        };
       }
-    });
-    return res;
+
+      const cooldownSecs = Number(result?.cooldownSeconds || OTP_COOLDOWN_SECONDS);
+      setOtpCooldown(action, cooldownSecs, cleanEmail);
+      return {
+        ok: true,
+        data: result?.data || { user: null, session: null },
+        error: null,
+        retryAfterSeconds: cooldownSecs,
+      };
+    } catch (err: any) {
+      console.error(`dispatchGuardedOtpRequest (${action}) error:`, err);
+      return {
+        ok: false,
+        data: { user: null, session: null },
+        error: new Error('Network error contacting authentication gateway. Please try again in a moment.'),
+        reasonCode: 'GATEWAY_UNREACHABLE',
+        retryAfterSeconds: 0,
+      };
+    }
+  };
+
+  const signupWithEmail = async (email: string, password: string, username: string) => {
+    const cleanEmail = normalizeAuthEmail(email);
+    const res = await dispatchGuardedOtpRequest('signup', cleanEmail, { password, username });
+    return {
+      data: res.data,
+      error: res.error,
+      retryAfterSeconds: res.retryAfterSeconds,
+      reasonCode: res.reasonCode,
+    };
   };
 
   const verifyEmailOtp = async (email, token, username, password = null) => {
@@ -1970,25 +2068,34 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     return res;
   };
 
-  const resendSignupOtp = async (email) => {
-    const res = await supabase.auth.resend({
-      type: 'signup',
-      email
-    });
-    return res;
+  const resendSignupOtp = async (email: string) => {
+    const cleanEmail = normalizeAuthEmail(email);
+    const res = await dispatchGuardedOtpRequest('resend_signup', cleanEmail);
+    return {
+      data: res.data,
+      error: res.error,
+      retryAfterSeconds: res.retryAfterSeconds,
+      reasonCode: res.reasonCode,
+    };
   };
 
   // Password Reset: Request 6-digit OTP code to registered email
-  const requestPasswordReset = async (email) => {
-    const cleanEmail = (email || '').trim().toLowerCase();
-    try {
-      const { data, error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
-      if (error) throw error;
-      return { success: true, data };
-    } catch (err) {
-      console.error('requestPasswordReset error:', err);
-      return { success: false, error: err };
+  const requestPasswordReset = async (email: string) => {
+    const cleanEmail = normalizeAuthEmail(email);
+    const res = await dispatchGuardedOtpRequest('recovery', cleanEmail);
+    if (!res.ok) {
+      return {
+        success: false,
+        error: res.error,
+        retryAfterSeconds: res.retryAfterSeconds,
+        reasonCode: res.reasonCode,
+      };
     }
+    return {
+      success: true,
+      data: res.data,
+      retryAfterSeconds: res.retryAfterSeconds,
+    };
   };
 
   // Password Reset: Verify 6-digit OTP code and set new password

@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLottery } from '../context/LotteryContext';
+import {
+  OTP_COOLDOWN_SECONDS,
+  getRemainingOtpCooldown,
+  normalizeAuthEmail,
+  setOtpCooldown,
+  validateOtpRecipientEmail,
+} from '../utils/authEmailGuard';
 import { 
   X, 
   Mail, 
@@ -66,8 +73,9 @@ export default function AuthModal() {
   const [errorMsg, setErrorMsg] = useState('');
 
   const debounceTimer = useRef<any>(null);
+  const otpInFlightRef = useRef<boolean>(false);
 
-  // Reset when modal opens or closes
+  // Reset when modal opens or closes & sync persisted 60s OTP cooldown timers
   useEffect(() => {
     if (!isAuthModalOpen) {
       setErrorMsg('');
@@ -78,7 +86,17 @@ export default function AuthModal() {
       setConfirmPassword('');
       setUsernameStatus('idle');
       setUsernameMsg('');
+      otpInFlightRef.current = false;
+      return;
     }
+
+    const signupRem = getRemainingOtpCooldown('signup', email);
+    setCountdown(signupRem);
+    setCanResend(signupRem <= 0);
+
+    const forgotRem = getRemainingOtpCooldown('recovery', email);
+    setForgotCountdown(forgotRem);
+    setForgotCanResend(forgotRem <= 0);
   }, [isAuthModalOpen]);
 
   // Resend OTP countdown timer for signup
@@ -182,6 +200,7 @@ export default function AuthModal() {
   // Handle Signup Step 1: Validate & Send Email OTP
   const handleSignupStep1 = async (e) => {
     e.preventDefault();
+    if (otpInFlightRef.current || loading) return;
     setErrorMsg('');
 
     // 1. Invisible Honeypot Defense: Silent discard if automated bot filled hidden trap
@@ -200,27 +219,20 @@ export default function AuthModal() {
       return;
     }
 
-    // 2. Strict RFC email regex & domain validation to prevent fake/undeliverable addresses
-    const cleanEmail = (email || '').trim().toLowerCase();
-    const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
-      setErrorMsg('Please enter a valid email address (e.g. name@gmail.com).');
+    // 2. Strict RFC email regex & domain validation to block synthetic / @earnflow.in / unroutable domains
+    const emailValidation = validateOtpRecipientEmail(email);
+    if (!emailValidation.valid) {
+      setErrorMsg(emailValidation.error || 'Please enter a valid email address.');
       return;
     }
+    const cleanEmail = emailValidation.cleanEmail;
 
-    const domainPart = cleanEmail.split('@')[1];
-    const topDomain = domainPart ? domainPart.split('.').pop() : '';
-    if (!domainPart || !domainPart.includes('.') || !topDomain || topDomain.length < 2) {
-      setErrorMsg('Please enter a valid email domain name.');
-      return;
-    }
-
-    // 3. Client-side Rate Limiting (Prevents rapid automated submissions)
-    const lastAttempt = Number(sessionStorage.getItem('ef_signup_cooldown') || 0);
-    const now = Date.now();
-    if (now - lastAttempt < 30000) {
-      const wait = Math.ceil((30000 - (now - lastAttempt)) / 1000);
-      setErrorMsg(`Please wait ${wait} seconds before requesting another verification code.`);
+    // 3. Persistent 60s Rate Limiting (Syncs across modal closes & reloads)
+    const remainingWait = getRemainingOtpCooldown('signup', cleanEmail);
+    if (remainingWait > 0) {
+      setCountdown(remainingWait);
+      setCanResend(false);
+      setErrorMsg(`Please wait ${remainingWait} seconds before requesting another verification code.`);
       return;
     }
 
@@ -229,12 +241,19 @@ export default function AuthModal() {
       return;
     }
 
-    sessionStorage.setItem('ef_signup_cooldown', now.toString());
-
+    otpInFlightRef.current = true;
     setLoading(true);
     try {
-      const res = await signupWithEmail(cleanEmail, password, username);
-      if (res.error) throw res.error;
+      const res: any = await signupWithEmail(cleanEmail, password, username);
+      if (res.error) {
+        const retrySecs = Number(res.retryAfterSeconds || 0);
+        if (retrySecs > 0) {
+          setOtpCooldown('signup', retrySecs, cleanEmail);
+          setCountdown(retrySecs);
+          setCanResend(false);
+        }
+        throw res.error;
+      }
 
       // Check if user is already registered (Supabase prevents enumeration by returning empty identities)
       if (res.data?.user?.identities && res.data.user.identities.length === 0) {
@@ -242,14 +261,16 @@ export default function AuthModal() {
         return;
       }
 
-      // Transition to Step 2: OTP Verification
+      const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
+      setOtpCooldown('signup', nextCooldown, cleanEmail);
       setSignupStep(2);
-      setCountdown(60);
+      setCountdown(nextCooldown);
       setCanResend(false);
-      showToast(`Verification code sent to ${email}`, 'success');
-    } catch (err) {
-      setErrorMsg(err.message || 'Failed to initialize account.');
+      showToast(`Verification code sent to ${cleanEmail}`, 'success');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to initialize account.');
     } finally {
+      otpInFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -267,53 +288,108 @@ export default function AuthModal() {
 
     setLoading(true);
     try {
-      const res = await verifyEmailOtp(email, token, username, password);
+      const res = await verifyEmailOtp(normalizeAuthEmail(email), token, username, password);
       if (res.error) throw res.error;
 
       showToast('Account successfully created & verified! Welcome to EarnFlow.', 'success');
       setIsAuthModalOpen(false);
-    } catch (err) {
-      setErrorMsg(err.message || 'Invalid or expired verification code. Please try again.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Invalid or expired verification code. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  // Handle Resend OTP
+  // Handle Resend OTP (Uses dedicated resendSignupOtp instead of repeating signUp)
   const handleResendOtp = async () => {
-    if (!canResend) return;
+    if (!canResend || otpInFlightRef.current || loading) return;
     setErrorMsg('');
+
+    const emailValidation = validateOtpRecipientEmail(email);
+    if (!emailValidation.valid) {
+      setErrorMsg(emailValidation.error || 'Please enter a valid email address.');
+      return;
+    }
+    const cleanEmail = emailValidation.cleanEmail;
+
+    const remainingWait = getRemainingOtpCooldown('resend_signup', cleanEmail);
+    if (remainingWait > 0) {
+      setCountdown(remainingWait);
+      setCanResend(false);
+      setErrorMsg(`Please wait ${remainingWait} seconds before requesting another verification code.`);
+      return;
+    }
+
+    otpInFlightRef.current = true;
+    setLoading(true);
     try {
-      const res = await signupWithEmail(email, password, username);
-      if (res.error) throw res.error;
-      setCountdown(60);
+      const res: any = await resendSignupOtp(cleanEmail);
+      if (res.error) {
+        const retrySecs = Number(res.retryAfterSeconds || 0);
+        if (retrySecs > 0) {
+          setOtpCooldown('resend_signup', retrySecs, cleanEmail);
+          setCountdown(retrySecs);
+          setCanResend(false);
+        }
+        throw res.error;
+      }
+      const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
+      setOtpCooldown('resend_signup', nextCooldown, cleanEmail);
+      setCountdown(nextCooldown);
       setCanResend(false);
       showToast('New 6-digit verification code sent!', 'success');
-    } catch (err) {
-      setErrorMsg(err.message || 'Failed to resend code. Please wait a moment.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to resend code. Please wait a moment.');
+    } finally {
+      otpInFlightRef.current = false;
+      setLoading(false);
     }
   };
 
   // Handle Forgot Password Step 1: Send 6-digit OTP code to registered email
   const handleForgotStep1 = async (e) => {
     e.preventDefault();
+    if (otpInFlightRef.current || loading) return;
     setErrorMsg('');
-    const cleanEmail = (email || '').trim().toLowerCase();
-    if (!cleanEmail) {
-      setErrorMsg('Please enter your registered email address.');
+
+    const emailValidation = validateOtpRecipientEmail(email);
+    if (!emailValidation.valid) {
+      setErrorMsg(emailValidation.error || 'Please enter your registered email address.');
       return;
     }
+    const cleanEmail = emailValidation.cleanEmail;
+
+    const remainingWait = getRemainingOtpCooldown('recovery', cleanEmail);
+    if (remainingWait > 0) {
+      setForgotCountdown(remainingWait);
+      setForgotCanResend(false);
+      setErrorMsg(`Please wait ${remainingWait} seconds before requesting another password reset code.`);
+      return;
+    }
+
+    otpInFlightRef.current = true;
     setLoading(true);
     try {
-      const res = await requestPasswordReset(cleanEmail);
-      if (res.error) throw res.error;
+      const res: any = await requestPasswordReset(cleanEmail);
+      if (res.error || !res.success) {
+        const retrySecs = Number(res.retryAfterSeconds || 0);
+        if (retrySecs > 0) {
+          setOtpCooldown('recovery', retrySecs, cleanEmail);
+          setForgotCountdown(retrySecs);
+          setForgotCanResend(false);
+        }
+        throw res.error || new Error('Failed to send password reset code.');
+      }
+      const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
+      setOtpCooldown('recovery', nextCooldown, cleanEmail);
       setForgotStep(2);
-      setForgotCountdown(60);
+      setForgotCountdown(nextCooldown);
       setForgotCanResend(false);
       showToast(`Password reset 6-digit OTP code sent to ${cleanEmail}!`, 'success');
-    } catch (err) {
-      setErrorMsg(err.message || 'Failed to send password reset code.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to send password reset code.');
     } finally {
+      otpInFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -337,30 +413,61 @@ export default function AuthModal() {
 
     setLoading(true);
     try {
-      const res = await verifyPasswordResetOtp(email, otpCode.trim(), newPassword);
-      if (res.error) throw res.error;
+      const res = await verifyPasswordResetOtp(normalizeAuthEmail(email), otpCode.trim(), newPassword);
+      if (res.error || !res.success) throw res.error;
       showToast('Password successfully reset! Welcome back.', 'success');
       setIsAuthModalOpen(false);
       setAuthMode('login');
       setForgotStep(1);
-    } catch (err) {
-      setErrorMsg(err.message || 'Invalid or expired OTP code. Please try again.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Invalid or expired OTP code. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleResendForgotOtp = async () => {
-    if (!forgotCanResend) return;
+    if (!forgotCanResend || otpInFlightRef.current || loading) return;
     setErrorMsg('');
+
+    const emailValidation = validateOtpRecipientEmail(email);
+    if (!emailValidation.valid) {
+      setErrorMsg(emailValidation.error || 'Please enter a valid email address.');
+      return;
+    }
+    const cleanEmail = emailValidation.cleanEmail;
+
+    const remainingWait = getRemainingOtpCooldown('recovery', cleanEmail);
+    if (remainingWait > 0) {
+      setForgotCountdown(remainingWait);
+      setForgotCanResend(false);
+      setErrorMsg(`Please wait ${remainingWait} seconds before requesting another password reset code.`);
+      return;
+    }
+
+    otpInFlightRef.current = true;
+    setLoading(true);
     try {
-      const res = await requestPasswordReset(email);
-      if (res.error) throw res.error;
-      setForgotCountdown(60);
+      const res: any = await requestPasswordReset(cleanEmail);
+      if (res.error || !res.success) {
+        const retrySecs = Number(res.retryAfterSeconds || 0);
+        if (retrySecs > 0) {
+          setOtpCooldown('recovery', retrySecs, cleanEmail);
+          setForgotCountdown(retrySecs);
+          setForgotCanResend(false);
+        }
+        throw res.error || new Error('Failed to resend code.');
+      }
+      const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
+      setOtpCooldown('recovery', nextCooldown, cleanEmail);
+      setForgotCountdown(nextCooldown);
       setForgotCanResend(false);
       showToast('New 6-digit verification code sent!', 'success');
-    } catch (err) {
-      setErrorMsg(err.message || 'Failed to resend code.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to resend code.');
+    } finally {
+      otpInFlightRef.current = false;
+      setLoading(false);
     }
   };
 
@@ -626,8 +733,9 @@ export default function AuthModal() {
                       {forgotCanResend ? (
                         <button
                           type="button"
+                          disabled={loading || !forgotCanResend}
                           onClick={handleResendForgotOtp}
-                          className="text-[#ffd700] hover:underline cursor-pointer"
+                          className={`text-[#ffd700] hover:underline ${loading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
                           Resend Code
                         </button>
@@ -962,10 +1070,10 @@ export default function AuthModal() {
 
                 <button
                   type="button"
-                  disabled={!canResend}
+                  disabled={!canResend || loading}
                   onClick={handleResendOtp}
-                  className={`flex items-center gap-1 font-semibold text-[11px] transition-colors cursor-pointer ${
-                    canResend ? 'text-[#ffd700] hover:underline' : 'text-[#64748b] cursor-not-allowed'
+                  className={`flex items-center gap-1 font-semibold text-[11px] transition-colors ${
+                    canResend && !loading ? 'text-[#ffd700] hover:underline cursor-pointer' : 'text-[#64748b] cursor-not-allowed'
                   }`}
                 >
                   <RotateCcw className="w-3 h-3" />
