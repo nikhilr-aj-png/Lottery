@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, type MutableRefObject } from 'react';
 import {
   Trophy,
   Award,
@@ -24,6 +24,7 @@ interface SidebarProps {
   onLaunchGame?: (gameId: string) => void;
   isInGameRoom?: boolean;
   onGoHome?: () => void;
+  pendingScrollResetRef?: MutableRefObject<boolean>;
 }
 
 interface NavItem {
@@ -51,12 +52,13 @@ export default function Sidebar({
   onSelectTab,
   onLaunchGame,
   isInGameRoom = false,
-  onGoHome
+  onGoHome,
+  pendingScrollResetRef
 }: SidebarProps) {
   const { wallet } = useLottery();
 
   // Prevent background scrolling when mobile drawer is open outside Game Room
-  useDocumentScrollLock(Boolean(isOpen && !isInGameRoom));
+  useDocumentScrollLock(Boolean(isOpen && !isInGameRoom), pendingScrollResetRef);
 
   // Handle ESC key to dismiss mobile drawer
   useEffect(() => {
@@ -108,8 +110,8 @@ export default function Sidebar({
   const renderSidebarBody = (inGameMode: boolean, collapsedState: boolean) => (
     <div
       className={`h-full flex flex-col overflow-hidden text-left relative ${inGameMode
-          ? 'pt-1.5 sm:pt-2.5 lg:pt-3 pb-1.5 sm:pb-2.5 lg:pb-3 px-1.5 sm:px-2.5'
-          : 'pt-3 pb-3 px-2 sm:px-2.5'
+        ? 'pt-1.5 sm:pt-2.5 lg:pt-3 pb-1.5 sm:pb-2.5 lg:pb-3 px-1.5 sm:px-2.5'
+        : 'pt-3 pb-3 px-2 sm:px-2.5'
         }`}
     >
       {/* Single Three-Line Hamburger Menu Button at Top of Sidebar during Immersive Gameplay */}
@@ -185,8 +187,8 @@ export default function Sidebar({
                     <div className={`flex items-center gap-2 sm:gap-2.5 min-w-0 ${collapsedState ? 'justify-center' : ''}`}>
                       <Icon
                         className={`w-4 h-4 shrink-0 ${isActive
-                            ? 'text-white lg:text-black'
-                            : 'text-amber-400 group-hover:scale-110 transition-transform'
+                          ? 'text-white lg:text-black'
+                          : 'text-amber-400 group-hover:scale-110 transition-transform'
                           }`}
                       />
                       {!collapsedState && (
@@ -197,8 +199,8 @@ export default function Sidebar({
                     {!collapsedState && item.badge && (
                       <span
                         className={`text-[8px] sm:text-[9px] font-mono-numbers px-1.5 py-0.2 rounded font-black shrink-0 whitespace-nowrap ${isActive
-                            ? 'bg-black/30 lg:bg-black text-white lg:text-amber-300'
-                            : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                          ? 'bg-black/30 lg:bg-black text-white lg:text-amber-300'
+                          : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
                           }`}
                       >
                         {item.badge}
@@ -280,7 +282,7 @@ export default function Sidebar({
       <aside
         aria-label="User Navigation Sidebar"
         data-testid="user-desktop-sidebar"
-        className={`hidden lg:flex flex-col shrink-0 bg-[#0B0F19] border-r border-[#1F2737] transition-[width] duration-250 ease-in-out will-change-[width] z-30 lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:h-[calc(100dvh-3.5rem)] lg:overscroll-contain overflow-hidden ${isCollapsed ? 'w-[68px]' : 'w-64'
+        className={`hidden lg:flex flex-col shrink-0 bg-[#0B0F19] border-r border-[#1F2737] transition-[width] duration-250 ease-in-out will-change-[width] z-30 ef-sticky-sidebar-user lg:overscroll-contain overflow-hidden ${isCollapsed ? 'w-[68px]' : 'w-64'
           }`}
       >
         {renderSidebarBody(false, isCollapsed)}
@@ -294,6 +296,8 @@ export default function Sidebar({
             className="absolute inset-0 bg-black/80 backdrop-blur-sm touch-none animate-in fade-in duration-200"
           />
           <aside
+            role="dialog"
+            aria-modal="true"
             aria-label="Mobile Navigation Drawer"
             data-testid="user-mobile-drawer"
             className="absolute top-0 bottom-0 left-0 w-[276px] sm:w-72 max-w-[88vw] h-full max-h-[100dvh] bg-[#0B0F19] border-r border-[#1F2737] shadow-2xl overscroll-contain animate-in slide-in-from-left duration-250 z-10 flex flex-col"

@@ -1,13 +1,21 @@
-import { useEffect } from 'react';
+import { useEffect, type MutableRefObject } from 'react';
 
 /**
  * Locks background document scrolling cleanly on mobile/touch/desktop browsers
- * while an overlay drawer is active, preserving and restoring the exact scrollY.
+ * while an overlay drawer is active, preserving and restoring the exact scrollY
+ * unless a route/tab navigation explicitly requests resetting scroll to top.
  */
-export function useDocumentScrollLock(isLocked: boolean): void {
+export function useDocumentScrollLock(
+  isLocked: boolean,
+  resetToTopOnUnlockRef?: MutableRefObject<boolean>
+): void {
   useEffect(() => {
     if (!isLocked || typeof window === 'undefined' || typeof document === 'undefined') {
       return;
+    }
+
+    if (resetToTopOnUnlockRef) {
+      resetToTopOnUnlockRef.current = false;
     }
 
     const scrollY = window.scrollY || window.pageYOffset || 0;
@@ -37,7 +45,13 @@ export function useDocumentScrollLock(isLocked: boolean): void {
       body.style.left = prevBodyLeft;
       body.style.right = prevBodyRight;
       body.style.width = prevBodyWidth;
-      window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
+
+      if (resetToTopOnUnlockRef?.current) {
+        resetToTopOnUnlockRef.current = false;
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } else {
+        window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
+      }
     };
-  }, [isLocked]);
+  }, [isLocked, resetToTopOnUnlockRef]);
 }

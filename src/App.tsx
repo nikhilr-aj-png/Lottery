@@ -194,6 +194,10 @@ function LotteryAppContent() {
 
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const pendingScrollResetRef = React.useRef(false);
+  const prevWindowWidthRef = React.useRef<number>(
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
   const [isMobileOrTablet, setIsMobileOrTablet] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
@@ -204,17 +208,21 @@ function LotteryAppContent() {
     return false;
   });
 
-  // Responsive sidebar default on window resize
+  // Responsive sidebar default on breakpoint crossing
   useEffect(() => {
     const handleResize = () => {
-      const compact = window.innerWidth < 1024;
+      const nextWidth = window.innerWidth;
+      const prevWidth = prevWindowWidthRef.current;
+      prevWindowWidthRef.current = nextWidth;
+
+      const compact = nextWidth < 1024;
       setIsMobileOrTablet(compact);
       if (!compact) {
         setIsMobileSidebarOpen(false);
       }
-      if (window.innerWidth < 1440) {
+      if (prevWidth >= 1440 && nextWidth < 1440) {
         setIsSidebarCollapsed(true);
-      } else {
+      } else if (prevWidth < 1440 && nextWidth >= 1440) {
         setIsSidebarCollapsed(false);
       }
     };
@@ -302,6 +310,10 @@ function LotteryAppContent() {
 
   // Programmatic navigation for SPA routing
   const navigate = (path: string) => {
+    if (isMobileSidebarOpen) {
+      pendingScrollResetRef.current = true;
+    }
+    setIsMobileSidebarOpen(false);
     const wasInGame = Boolean(parseGameRoute(window.location.pathname));
     const gr = parseGameRoute(path);
     if (!wasInGame && gr) {
@@ -472,6 +484,7 @@ function LotteryAppContent() {
   });
 
   const switchToUserLobby = () => {
+    setIsMobileSidebarOpen(false);
     sessionStorage.setItem('earnflow_view_mode_user', 'true');
     setIsViewingUserLobby(true);
     setIsAdminRoute(false);
@@ -479,6 +492,7 @@ function LotteryAppContent() {
   };
 
   const switchToAdminConsole = () => {
+    setIsMobileSidebarOpen(false);
     sessionStorage.removeItem('earnflow_view_mode_user');
     setIsViewingUserLobby(false);
     setIsAdminRoute(true);
@@ -487,6 +501,8 @@ function LotteryAppContent() {
 
   useEffect(() => {
     const handleLocationChange = () => {
+      pendingScrollResetRef.current = false;
+      setIsMobileSidebarOpen(false);
       const onAdmin = window.location.pathname.startsWith('/admin') ||
         window.location.hash === '#admin' ||
         window.location.search.includes('admin=true');
@@ -839,6 +855,7 @@ function LotteryAppContent() {
           onSelectTab={handleSelectTab}
           isInGameRoom={isInGameRoom}
           onGoHome={handleGoHome}
+          pendingScrollResetRef={pendingScrollResetRef}
           onLaunchGame={(gid) => {
             setIsTransactionRoute(false);
             const g = getGameById(gid);

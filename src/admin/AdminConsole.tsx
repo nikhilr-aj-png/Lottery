@@ -116,26 +116,47 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   );
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const pendingScrollResetRef = useRef(false);
+  const prevWidthRef = useRef<number>(
+    typeof window !== 'undefined' ? window.innerWidth : 1024
+  );
 
   // Lock document background scrolling only while mobile navigation drawer is open
-  useDocumentScrollLock(isMobileSidebarOpen);
+  useDocumentScrollLock(isMobileSidebarOpen, pendingScrollResetRef);
+
+  // Close mobile drawer on Escape key
+  useEffect(() => {
+    if (!isMobileSidebarOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileSidebarOpen]);
 
   useEffect(() => {
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
-    if (typeof window !== 'undefined') {
+    if (!isMobileSidebarOpen && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
-  }, [activeAdminTab]);
+  }, [activeAdminTab, isMobileSidebarOpen]);
 
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth >= 768) {
+      const nextWidth = window.innerWidth;
+      const prevWidth = prevWidthRef.current;
+      prevWidthRef.current = nextWidth;
+
+      if (nextWidth >= 768) {
         setIsMobileSidebarOpen(false);
-        if (window.innerWidth < 1024) {
-          setIsSidebarCollapsed(true);
-        } else {
+        if (prevWidth < 768 || prevWidth >= 1024) {
+          if (nextWidth < 1024) setIsSidebarCollapsed(true);
+        }
+        if (prevWidth < 1024 && nextWidth >= 1024) {
           setIsSidebarCollapsed(false);
         }
       }
@@ -145,6 +166,9 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   }, []);
 
   const switchAdminTab = (tab: string) => {
+    if (isMobileSidebarOpen) {
+      pendingScrollResetRef.current = true;
+    }
     setActiveAdminTab(tab);
     setIsMobileSidebarOpen(false);
     try {
@@ -740,6 +764,8 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   const activeNavMeta = adminNavItems.find((item) => item.isActive) || adminNavItems[0];
 
   const handleOpenUserLobby = () => {
+    pendingScrollResetRef.current = true;
+    setIsMobileSidebarOpen(false);
     if (onSwitchToUserLobby) {
       onSwitchToUserLobby();
     } else {
@@ -839,6 +865,8 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
             onClick={() => setIsMobileSidebarOpen(false)}
           />
           <aside
+            role="dialog"
+            aria-modal="true"
             data-testid="admin-mobile-drawer"
             aria-label="Admin Mobile Navigation Drawer"
             className="relative z-10 w-[272px] max-w-[85vw] h-full max-h-[100dvh] bg-[#0b0e14] border-r border-amber-500/25 flex flex-col overscroll-contain shadow-2xl animate-in slide-in-from-left duration-200"
@@ -903,7 +931,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
               })}
             </nav>
 
-            <div className="p-3 border-t border-[#1f2737] space-y-2 bg-[#07090d]">
+            <div className="shrink-0 p-3 border-t border-[#1f2737] space-y-2 bg-[#07090d]">
               <button
                 type="button"
                 onClick={handleOpenUserLobby}
@@ -930,7 +958,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
         {/* Sticky Left Sidebar (md: 768px & lg: 1024px+) */}
         <aside
           data-testid="admin-desktop-sidebar"
-          className={`hidden md:flex flex-col shrink-0 md:sticky md:top-16 md:h-[calc(100vh-4rem)] md:h-[calc(100dvh-4rem)] md:overscroll-contain z-30 bg-[#0a0d13] border-r border-[#1f2737] transition-[width] duration-200 overflow-hidden ${isSidebarCollapsed ? 'w-[72px]' : 'w-60 lg:w-64'
+          className={`hidden md:flex flex-col shrink-0 ef-sticky-sidebar-admin md:overscroll-contain z-30 bg-[#0a0d13] border-r border-[#1f2737] transition-[width] duration-200 overflow-hidden ${isSidebarCollapsed ? 'w-[72px]' : 'w-60 lg:w-64'
             }`}
         >
           <div className={`shrink-0 px-3 py-2.5 border-b border-[#1f2737]/80 flex items-center ${isSidebarCollapsed ? 'justify-center' : 'justify-between'}`}>
