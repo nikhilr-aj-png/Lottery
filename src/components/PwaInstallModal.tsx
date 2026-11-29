@@ -8,7 +8,11 @@ export default function PwaInstallModal() {
   if (!showInstallModal) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      data-testid="pwa-install-modal"
+      onClick={() => setShowInstallModal(false)}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
       <div 
         className="relative w-full max-w-md bg-[#0e121b] border border-[rgba(245,196,81,0.3)] rounded-2xl p-5 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.8)] text-white space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -96,15 +100,15 @@ export default function PwaInstallModal() {
             </div>
           </div>
         ) : (
-          /* Android / Chrome Desktop / Edge Guide */
+          /* Chrome / Edge / Browser Manual Guide when native prompt is unavailable or dismissed */
           <div className="bg-[#121622] border border-[#272a31] rounded-xl p-3.5 space-y-3">
             <span className="text-[11px] font-bold text-[#f5c451] uppercase tracking-wider block">
-              Instructions for Google Chrome / Android:
+              Browser Installation Instructions:
             </span>
             <div className="space-y-2 text-xs text-[#cfcbd6]">
               {hasNativePrompt ? (
                 <div className="p-2.5 rounded-lg bg-[#05d5aa]/10 border border-[#05d5aa]/30 text-[#05d5aa] text-center font-semibold">
-                  Chrome is ready! Click the button below to install directly.
+                  Browser install prompt is ready. Tap &ldquo;Install PWA&rdquo; below to install directly.
                 </div>
               ) : (
                 <>
@@ -113,7 +117,7 @@ export default function PwaInstallModal() {
                       1
                     </span>
                     <p className="flex items-center gap-1 flex-wrap">
-                      Tap the <strong className="text-white inline-flex items-center gap-1 bg-[#1a2130] px-1.5 py-0.5 rounded border border-[#333]"><MoreVertical className="w-3 h-3 text-[#f5c451]" /> 3 Dots Menu</strong> in Chrome's top-right corner.
+                      Open the <strong className="text-white inline-flex items-center gap-1 bg-[#1a2130] px-1.5 py-0.5 rounded border border-[#333]"><MoreVertical className="w-3 h-3 text-[#f5c451]" /> Browser Menu</strong> or address-bar install icon.
                     </p>
                   </div>
                   <div className="flex items-start gap-2.5">
@@ -129,7 +133,7 @@ export default function PwaInstallModal() {
                       3
                     </span>
                     <p>
-                      Tap <strong className="text-white">Install</strong> to confirm. EarnFlow will be added to your home screen!
+                      Tap <strong className="text-white">Install</strong> to confirm. EarnFlow will be added to your device!
                     </p>
                   </div>
                 </>
@@ -142,13 +146,15 @@ export default function PwaInstallModal() {
         <div className="flex gap-2 pt-1">
           {hasNativePrompt && (
             <button
+              type="button"
+              data-testid="modal-install-pwa"
               onClick={() => {
-                triggerInstall();
+                void triggerInstall();
               }}
               className="btn-gold flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#f5c451]/20"
             >
               <Download className="w-4 h-4" />
-              <span>Install Now</span>
+              <span>Install PWA</span>
             </button>
           )}
           <button

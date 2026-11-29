@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -14,7 +14,7 @@ export interface PwaContextType {
   isInstalled: boolean;
   isIOS: boolean;
   hasNativePrompt: boolean;
-  triggerInstall: () => Promise<void>;
+  triggerInstall: () => Promise<'accepted' | 'dismissed' | 'fallback' | 'unavailable'>;
   showInstallModal: boolean;
   setShowInstallModal: React.Dispatch<React.SetStateAction<boolean>>;
   bannerDismissed: boolean;
@@ -24,7 +24,9 @@ export interface PwaContextType {
 const PwaContext = createContext<PwaContextType | null>(null);
 
 export function PwaProvider({ children }: { children: ReactNode }) {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const isPromptingRef = useRef<boolean>(false);
+  const [hasNativePrompt, setHasNativePrompt] = useState<boolean>(false);
   const [isInstallable, setIsInstallable] = useState<boolean>(false);
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
   const [isIOS, setIsIOS] = useState<boolean>(false);
@@ -37,15 +39,17 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       getInstalledRelatedApps?: () => Promise<Array<{ platform?: string }>>;
     };
     const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+    const minimalUiQuery = window.matchMedia?.('(display-mode: minimal-ui)');
 
     const checkStandalone = () =>
       Boolean(
         standaloneQuery?.matches ||
+          minimalUiQuery?.matches ||
           nav.standalone === true ||
           document.referrer.includes('android-app://')
       );
 
-    // 1. Check standalone mode or previously persisted PWA installation
+    // 1. Check standalone mode or previously persisted Chromium PWA installation
     const persistedInstalled = (() => {
       try {
         return localStorage.getItem('earnflow_pwa_installed') === '1';
@@ -57,11 +61,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     const isStandalone = checkStandalone();
     if (isStandalone) {
       setIsInstalled(true);
+      setIsInstallable(false);
       try {
         localStorage.setItem('earnflow_pwa_installed', '1');
       } catch {}
     } else if (persistedInstalled) {
       setIsInstalled(true);
+    } else {
+      setIsInstalled(false);
     }
 
     // 2. Check if iOS device (Safari supports manual Add to Home Screen when not installed)
@@ -81,6 +88,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
           if (Array.isArray(apps) && apps.length > 0) {
             setIsInstalled(true);
             setIsInstallable(false);
+            deferredPromptRef.current = null;
+            setHasNativePrompt(false);
             try {
               localStorage.setItem('earnflow_pwa_installed', '1');
             } catch {}
@@ -90,48 +99,65 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     }
 
     // 3. Check dismissal preference from localStorage
-    const dismissedTime = localStorage.getItem('earnflow_pwa_banner_dismissed');
-    if (dismissedTime) {
-      const daysSinceDismissed = (Date.now() - parseInt(dismissedTime, 10)) / (1000 * 60 * 60 * 24);
-      if (daysSinceDismissed < 3) {
-        setBannerDismissed(true);
+    try {
+      const dismissedTime = localStorage.getItem('earnflow_pwa_banner_dismissed');
+      if (dismissedTime) {
+        const daysSinceDismissed = (Date.now() - parseInt(dismissedTime, 10)) / (1000 * 60 * 60 * 24);
+        if (daysSinceDismissed < 3) {
+          setBannerDismissed(true);
+        }
+      }
+    } catch {}
+
+    // 4. Register Service Worker cleanly (handle already-loaded document & cleanup)
+    const registerServiceWorker = () => {
+      if (!('serviceWorker' in navigator)) return;
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((registration) => {
+          console.log('[PWA] Service Worker registered with scope:', registration.scope);
+          registration.onupdatefound = () => {
+            const installingWorker = registration.installing;
+            if (installingWorker) {
+              installingWorker.onstatechange = () => {
+                if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  console.log('[PWA] New content available; please refresh.');
+                }
+              };
+            }
+          };
+        })
+        .catch((error) => {
+          console.error('[PWA] Service Worker registration failed:', error);
+        });
+    };
+
+    let attachedLoadListener = false;
+    if ('serviceWorker' in navigator) {
+      if (document.readyState === 'complete') {
+        registerServiceWorker();
+      } else {
+        attachedLoadListener = true;
+        window.addEventListener('load', registerServiceWorker, { once: true });
       }
     }
 
-    // 4. Register Service Worker
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker
-          .register('/sw.js')
-          .then((registration) => {
-            console.log('[PWA] Service Worker registered with scope:', registration.scope);
-            registration.onupdatefound = () => {
-              const installingWorker = registration.installing;
-              if (installingWorker) {
-                installingWorker.onstatechange = () => {
-                  if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                    console.log('[PWA] New content available; please refresh.');
-                  }
-                };
-              }
-            };
-          })
-          .catch((error) => {
-            console.error('[PWA] Service Worker registration failed:', error);
-          });
-      });
-    }
-
     // 5. Listen for beforeinstallprompt event (Chrome, Edge, Android)
-    // Note: Firing beforeinstallprompt means the PWA is NOT currently installed in Chromium.
+    // Only prevent default browser mini-infobar when storing prompt for our custom Install PWA UI.
     const handleBeforeInstallPrompt = (e: Event) => {
+      if (checkStandalone()) {
+        setIsInstalled(true);
+        setIsInstallable(false);
+        return;
+      }
       e.preventDefault();
       console.log('[PWA] beforeinstallprompt event captured');
       try {
         localStorage.removeItem('earnflow_pwa_installed');
       } catch {}
+      deferredPromptRef.current = e as BeforeInstallPromptEvent;
+      setHasNativePrompt(true);
       setIsInstalled(false);
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
       setIsInstallable(true);
     };
 
@@ -144,9 +170,11 @@ export function PwaProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('earnflow_pwa_installed', '1');
         localStorage.removeItem('earnflow_pwa_banner_dismissed');
       } catch {}
+      deferredPromptRef.current = null;
+      isPromptingRef.current = false;
+      setHasNativePrompt(false);
       setIsInstalled(true);
       setIsInstallable(false);
-      setDeferredPrompt(null);
       setShowInstallModal(false);
     };
 
@@ -155,48 +183,85 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     // 7. Watch display-mode standalone changes live
     const handleDisplayModeChange = (ev: MediaQueryListEvent) => {
       if (ev.matches) {
+        deferredPromptRef.current = null;
+        isPromptingRef.current = false;
+        setHasNativePrompt(false);
         setIsInstalled(true);
         setIsInstallable(false);
+        setShowInstallModal(false);
         try {
           localStorage.setItem('earnflow_pwa_installed', '1');
         } catch {}
       }
     };
     standaloneQuery?.addEventListener?.('change', handleDisplayModeChange);
+    minimalUiQuery?.addEventListener?.('change', handleDisplayModeChange);
 
     return () => {
+      if (attachedLoadListener) {
+        window.removeEventListener('load', registerServiceWorker);
+      }
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       standaloneQuery?.removeEventListener?.('change', handleDisplayModeChange);
+      minimalUiQuery?.removeEventListener?.('change', handleDisplayModeChange);
     };
   }, []);
 
-  const triggerInstall = async (): Promise<void> => {
-    if (deferredPrompt) {
+  const triggerInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'fallback' | 'unavailable'> => {
+    if (isInstalled) {
+      return 'unavailable';
+    }
+
+    const promptEvent = deferredPromptRef.current;
+    if (promptEvent && !isPromptingRef.current) {
+      isPromptingRef.current = true;
+      // Consume and clear stored reference immediately so prompt() cannot be called twice
+      deferredPromptRef.current = null;
+      setHasNativePrompt(false);
+
       try {
-        await deferredPrompt.prompt();
-        const choiceResult = await deferredPrompt.userChoice;
+        await promptEvent.prompt();
+        const choiceResult = await promptEvent.userChoice;
         console.log('[PWA] User choice:', choiceResult.outcome);
+
         if (choiceResult.outcome === 'accepted') {
           try {
             localStorage.setItem('earnflow_pwa_installed', '1');
+            localStorage.removeItem('earnflow_pwa_banner_dismissed');
           } catch {}
           setIsInstalled(true);
           setIsInstallable(false);
+          setShowInstallModal(false);
+          return 'accepted';
         }
-        setDeferredPrompt(null);
+
+        // Dismissed: do NOT mark installed; allow manual guidance or future beforeinstallprompt
+        setIsInstalled(false);
+        setIsInstallable(true);
+        return 'dismissed';
       } catch (err) {
         console.error('[PWA] Error triggering install prompt:', err);
+        setShowInstallModal(true);
+        return 'fallback';
+      } finally {
+        isPromptingRef.current = false;
       }
-    } else if (!isInstalled) {
-      setShowInstallModal(true);
     }
-  };
 
-  const dismissBanner = (): void => {
+    if (!isPromptingRef.current) {
+      setShowInstallModal(true);
+      return 'fallback';
+    }
+    return 'unavailable';
+  }, [isInstalled]);
+
+  const dismissBanner = useCallback((): void => {
     setBannerDismissed(true);
-    localStorage.setItem('earnflow_pwa_banner_dismissed', Date.now().toString());
-  };
+    try {
+      localStorage.setItem('earnflow_pwa_banner_dismissed', Date.now().toString());
+    } catch {}
+  }, []);
 
   return (
     <PwaContext.Provider
@@ -204,7 +269,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
         isInstallable,
         isInstalled,
         isIOS,
-        hasNativePrompt: !!deferredPrompt,
+        hasNativePrompt,
         triggerInstall,
         showInstallModal,
         setShowInstallModal,

@@ -198,7 +198,7 @@ export default function Footer({ onSelectTab, onGoHome }: FooterProps) {
                     title="Install EarnFlow Web App (PWA)"
                   >
                     <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                    <span>Install App</span>
+                    <span>Install PWA</span>
                   </button>
                 )}
               </div>
