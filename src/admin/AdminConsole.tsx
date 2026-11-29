@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLottery } from '../context/LotteryContext';
+import { useDocumentScrollLock } from '../utils/scrollLock';
 import ProvablyFairModal from '../components/ProvablyFairModal';
 import GamesManagementSuperHub from './GamesManagementSuperHub';
 import { GAMES } from '../engine';
 import { supabase } from '../lib/supabase';
+import { calculateVipPlanPricing, normalizeVipConfig } from '../utils/vipPricing';
 import { 
   ShieldAlert, 
   PlusCircle, 
@@ -115,16 +117,17 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
+  // Lock document background scrolling only while mobile navigation drawer is open
+  useDocumentScrollLock(isMobileSidebarOpen);
+
   useEffect(() => {
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
-    };
-  }, []);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [activeAdminTab]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -144,9 +147,6 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   const switchAdminTab = (tab: string) => {
     setActiveAdminTab(tab);
     setIsMobileSidebarOpen(false);
-    if (mainScrollRef.current) {
-      mainScrollRef.current.scrollTop = 0;
-    }
     try {
       let targetPath = '/admin';
       if (tab === 'referrals') targetPath = '/admin/referrals';
@@ -330,19 +330,29 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   const [minWithdrawal, setMinWithdrawal] = useState(() => String(platformSettings?.minWithdrawal ?? '5.00'));
   const [maxWithdrawal, setMaxWithdrawal] = useState(() => String(platformSettings?.maxWithdrawal ?? '10000.00'));
   const [houseFeePercent, setHouseFeePercent] = useState(() => String(platformSettings?.houseFeePercent ?? '5'));
-  const [vipMembershipPrice, setVipMembershipPrice] = useState(() => String(platformSettings?.vipMembershipPrice ?? '25'));
+  const initialVipNorm = normalizeVipConfig(
+    platformSettings?.vipPlans,
+    Number(platformSettings?.vipMembershipPrice ?? 25),
+    platformSettings?.vipPurchasesEnabled,
+    platformSettings?.vipRenewalsEnabled
+  );
+  const [vipMembershipPrice, setVipMembershipPrice] = useState(() => String(initialVipNorm.monthlyBasePrice));
+  const [vipDiscount2Months, setVipDiscount2Months] = useState(() => String(initialVipNorm.plans['2_months'].discount_percent));
+  const [vipDiscount1Year, setVipDiscount1Year] = useState(() => String(initialVipNorm.plans['1_year'].discount_percent));
+  const [vipPurchasesEnabled, setVipPurchasesEnabled] = useState<boolean>(() => initialVipNorm.vipPurchasesEnabled);
+  const [vipRenewalsEnabled, setVipRenewalsEnabled] = useState<boolean>(() => initialVipNorm.vipRenewalsEnabled);
   const [vipPlansConfig, setVipPlansConfig] = useState(() => ({
     '1_month': {
-      price: String(platformSettings?.vipPlans?.['1_month']?.price ?? platformSettings?.vipMembershipPrice ?? '25'),
-      enabled: platformSettings?.vipPlans?.['1_month']?.enabled !== false
+      price: String(initialVipNorm.plans['1_month'].price),
+      enabled: initialVipNorm.plans['1_month'].enabled
     },
     '2_months': {
-      price: String(platformSettings?.vipPlans?.['2_months']?.price ?? '45'),
-      enabled: platformSettings?.vipPlans?.['2_months']?.enabled !== false
+      price: String(initialVipNorm.plans['2_months'].price),
+      enabled: initialVipNorm.plans['2_months'].enabled
     },
     '1_year': {
-      price: String(platformSettings?.vipPlans?.['1_year']?.price ?? '200'),
-      enabled: platformSettings?.vipPlans?.['1_year']?.enabled !== false
+      price: String(initialVipNorm.plans['1_year'].price),
+      enabled: initialVipNorm.plans['1_year'].enabled
     }
   }));
   const [supportEmail, setSupportEmail] = useState(() => platformSettings?.supportEmail || 'earnflow.user@gmail.com');
@@ -369,23 +379,31 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
       setMinWithdrawal(String(platformSettings.minWithdrawal ?? '5.00'));
       setMaxWithdrawal(String(platformSettings.maxWithdrawal ?? '10000.00'));
       setHouseFeePercent(String(platformSettings.houseFeePercent ?? '5'));
-      setVipMembershipPrice(String(platformSettings.vipPlans?.['1_month']?.price ?? platformSettings.vipMembershipPrice ?? '25'));
-      if (platformSettings.vipPlans) {
-        setVipPlansConfig({
-          '1_month': {
-            price: String(platformSettings.vipPlans['1_month']?.price ?? platformSettings.vipMembershipPrice ?? '25'),
-            enabled: platformSettings.vipPlans['1_month']?.enabled !== false
-          },
-          '2_months': {
-            price: String(platformSettings.vipPlans['2_months']?.price ?? '45'),
-            enabled: platformSettings.vipPlans['2_months']?.enabled !== false
-          },
-          '1_year': {
-            price: String(platformSettings.vipPlans['1_year']?.price ?? '200'),
-            enabled: platformSettings.vipPlans['1_year']?.enabled !== false
-          }
-        });
-      }
+      const syncedVip = normalizeVipConfig(
+        platformSettings.vipPlans,
+        Number(platformSettings.vipMembershipPrice ?? 25),
+        platformSettings.vipPurchasesEnabled,
+        platformSettings.vipRenewalsEnabled
+      );
+      setVipMembershipPrice(String(syncedVip.monthlyBasePrice));
+      setVipDiscount2Months(String(syncedVip.plans['2_months'].discount_percent));
+      setVipDiscount1Year(String(syncedVip.plans['1_year'].discount_percent));
+      setVipPurchasesEnabled(syncedVip.vipPurchasesEnabled);
+      setVipRenewalsEnabled(syncedVip.vipRenewalsEnabled);
+      setVipPlansConfig({
+        '1_month': {
+          price: String(syncedVip.plans['1_month'].price),
+          enabled: syncedVip.plans['1_month'].enabled
+        },
+        '2_months': {
+          price: String(syncedVip.plans['2_months'].price),
+          enabled: syncedVip.plans['2_months'].enabled
+        },
+        '1_year': {
+          price: String(syncedVip.plans['1_year'].price),
+          enabled: syncedVip.plans['1_year'].enabled
+        }
+      });
       setSupportEmail(platformSettings.supportEmail || 'earnflow.user@gmail.com');
       setUsernameChangeFee(String(platformSettings.usernameChangeFee ?? '5.00'));
       setApkDownloadUrl(platformSettings.apkDownloadUrl || '/download/earnflow.apk');
@@ -508,32 +526,32 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    const baseNum = parseFloat(vipMembershipPrice);
+    const d2Num = parseFloat(vipDiscount2Months || '0');
+    const d3Num = parseFloat(vipDiscount1Year || '0');
+
+    if (!Number.isFinite(baseNum) || baseNum <= 0 || baseNum > 100000) {
+      showToast('One-month VIP base price must be greater than 0 and up to 100,000 USDT.', 'error');
+      return;
+    }
+    if (!Number.isFinite(d2Num) || d2Num < 0 || d2Num > 100 || !Number.isFinite(d3Num) || d3Num < 0 || d3Num > 100) {
+      showToast('VIP discount percentages must be between 0% and 100%.', 'error');
+      return;
+    }
+
     setIsSavingSettings(true);
     try {
+      const p1 = calculateVipPlanPricing('1_month', baseNum, 0, vipPlansConfig['1_month'].enabled);
+      const p2 = calculateVipPlanPricing('2_months', baseNum, d2Num, vipPlansConfig['2_months'].enabled);
+      const p3 = calculateVipPlanPricing('1_year', baseNum, d3Num, vipPlansConfig['1_year'].enabled);
+
       const nextVipPlans = {
-        '1_month': {
-          id: '1_month',
-          label: '1 Month',
-          duration_months: 1,
-          duration_years: 0,
-          price: parseFloat(vipPlansConfig['1_month'].price || vipMembershipPrice || '25'),
-          enabled: vipPlansConfig['1_month'].enabled
-        },
-        '2_months': {
-          id: '2_months',
-          label: '2 Months',
-          duration_months: 2,
-          duration_years: 0,
-          price: parseFloat(vipPlansConfig['2_months'].price || '45'),
-          enabled: vipPlansConfig['2_months'].enabled
-        },
-        '1_year': {
-          id: '1_year',
-          label: '1 Year',
-          duration_months: 0,
-          duration_years: 1,
-          price: parseFloat(vipPlansConfig['1_year'].price || '200'),
-          enabled: vipPlansConfig['1_year'].enabled
+        '1_month': p1,
+        '2_months': p2,
+        '1_year': p3,
+        _meta: {
+          vipPurchasesEnabled,
+          vipRenewalsEnabled
         }
       };
 
@@ -541,7 +559,9 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
         minWithdrawal,
         maxWithdrawal,
         houseFeePercent,
-        vipMembershipPrice: nextVipPlans['1_month'].price,
+        vipMembershipPrice: p1.price,
+        vipPurchasesEnabled,
+        vipRenewalsEnabled,
         vipPlans: nextVipPlans,
         supportEmail,
         usernameChangeFee,
@@ -713,9 +733,9 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   };
 
   return (
-    <div className="fixed inset-0 h-dvh w-full bg-[#07090d] text-[#e1e2eb] flex flex-col font-sans overflow-hidden">
+    <div className="min-h-screen min-h-[100dvh] w-full bg-[#07090d] text-[#e1e2eb] flex flex-col font-sans">
       {/* Top Navbar */}
-      <header className="shrink-0 relative z-40 h-14 md:h-16 bg-[#0d1117]/95 backdrop-blur-xl border-b border-amber-500/25 px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-2 min-w-0">
+      <header className="sticky top-0 shrink-0 z-40 h-14 md:h-16 bg-[#0d1117]/95 backdrop-blur-xl border-b border-amber-500/25 px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Mobile Drawer Hamburger (< md: 320px, 375px, 425px) */}
           <button
@@ -796,13 +816,17 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
 
       {/* Mobile Navigation Drawer (< md: 320px, 375px, 425px) */}
       {isMobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="fixed inset-0 z-50 md:hidden flex overscroll-contain">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75 backdrop-blur-xs touch-none"
             onClick={() => setIsMobileSidebarOpen(false)}
           />
-          <aside className="relative z-10 w-[272px] max-w-[85vw] h-full bg-[#0b0e14] border-r border-amber-500/25 flex flex-col shadow-2xl animate-in slide-in-from-left duration-200">
-            <div className="px-4 py-3.5 border-b border-[#1f2737] flex items-center justify-between gap-2">
+          <aside
+            data-testid="admin-mobile-drawer"
+            aria-label="Admin Mobile Navigation Drawer"
+            className="relative z-10 w-[272px] max-w-[85vw] h-full max-h-[100dvh] bg-[#0b0e14] border-r border-amber-500/25 flex flex-col overscroll-contain shadow-2xl animate-in slide-in-from-left duration-200"
+          >
+            <div className="shrink-0 px-4 py-3.5 border-b border-[#1f2737] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shrink-0">
                   <img src="/logo.png" alt="EarnFlow Admin" className="w-full h-full rounded-full object-cover" />
@@ -822,7 +846,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
               </button>
             </div>
 
-            <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar p-2.5 space-y-1">
+            <nav data-testid="admin-mobile-drawer-nav" className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar p-2.5 space-y-1">
               {adminNavItems.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -886,12 +910,12 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
         </div>
       )}
 
-      {/* Workspace Body: Fixed Tablet/Laptop Sidebar + Independently Scrollable Main Content */}
-      <div className="flex-1 min-h-0 flex min-w-0 overflow-hidden relative">
-        {/* Permanently Fixed Left Sidebar (md: 768px & lg: 1024px) */}
+      {/* Workspace Body: Sticky Tablet/Laptop Sidebar + Natural Document Scrolling Main Content */}
+      <div className="flex-1 flex min-w-0 relative">
+        {/* Sticky Left Sidebar (md: 768px & lg: 1024px+) */}
         <aside
           data-testid="admin-desktop-sidebar"
-          className={`hidden md:flex flex-col fixed top-14 md:top-16 bottom-0 left-0 z-30 bg-[#0a0d13] border-r border-[#1f2737] transition-all duration-200 overflow-hidden ${
+          className={`hidden md:flex flex-col shrink-0 md:sticky md:top-16 md:h-[calc(100vh-4rem)] md:h-[calc(100dvh-4rem)] md:overscroll-contain z-30 bg-[#0a0d13] border-r border-[#1f2737] transition-[width] duration-200 overflow-hidden ${
             isSidebarCollapsed ? 'w-[72px]' : 'w-60 lg:w-64'
           }`}
         >
@@ -906,7 +930,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
             </span>
           </div>
 
-          <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar p-2 space-y-1">
+          <nav data-testid="admin-sidebar-nav" className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar p-2 space-y-1">
             {adminNavItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -963,16 +987,16 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
           </nav>
         </aside>
 
-        {/* Independent Scrollable Main Admin Content Container */}
+        {/* Main Admin Content Container (Natural Document Scrolling) */}
         <main
           ref={mainScrollRef}
           data-testid="admin-main-scroll"
           aria-hidden={isMobileSidebarOpen || undefined}
-          className={`flex-1 min-w-0 w-full h-full overflow-x-hidden overscroll-contain transition-[padding] duration-200 ${
-            isMobileSidebarOpen ? 'overflow-hidden pointer-events-none select-none' : 'overflow-y-auto'
-          } ${isSidebarCollapsed ? 'md:pl-[72px]' : 'md:pl-60 lg:pl-64'}`}
+          className={`flex-1 min-w-0 w-full ${
+            isMobileSidebarOpen ? 'pointer-events-none select-none' : ''
+          }`}
         >
-          <div className="w-full max-w-7xl mx-auto px-2.5 xs:px-3.5 sm:px-5 md:px-6 lg:px-7 py-3.5 sm:py-5 space-y-4 sm:space-y-6">
+          <div className="w-full max-w-7xl mx-auto px-2.5 xs:px-3.5 sm:px-5 md:px-6 lg:px-7 pt-3.5 sm:pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-4 sm:space-y-6">
           {/* Mobile Active Section Context Pill (< md) */}
           <div className="md:hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0d1117] border border-[#272a31]">
             <div className="flex items-center gap-2 min-w-0">
@@ -1944,81 +1968,163 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
                     </p>
                   </div>
 
-                  <div className="bg-[#07090d] p-3.5 sm:p-4 rounded-xl border border-amber-500/25 flex flex-col justify-between gap-2.5 min-w-0 sm:col-span-2 lg:col-span-1">
+                  <div className="bg-[#07090d] p-3.5 sm:p-4 rounded-xl border border-amber-500/25 flex flex-col justify-between gap-3 min-w-0 sm:col-span-2 lg:col-span-1">
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <label className="text-xs text-[#e1e2eb] font-semibold">
-                          VIP Subscription Plans (USDT)
+                          VIP Membership Pricing &amp; Discounts
                         </label>
                         <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold shrink-0">
-                          Time-Based VIP
+                          Base × Months − %
                         </span>
                       </div>
 
-                      <div className="space-y-2">
-                        {(
-                          [
-                            { id: '1_month', label: '1 Month' },
-                            { id: '2_months', label: '2 Months' },
-                            { id: '1_year', label: '1 Year' }
-                          ] as const
-                        ).map((plan) => {
-                          const cfg = vipPlansConfig[plan.id];
-                          return (
-                            <div
-                              key={plan.id}
-                              className="p-2 rounded-lg bg-[#0b0e14] border border-[#272a31] flex items-center justify-between gap-2"
-                            >
+                      {/* 1-Month Base Price Input */}
+                      <div className="p-2.5 rounded-lg bg-[#0b0e14] border border-[#272a31] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-white">1-Month Base Price (USDT)</span>
+                          <label className="inline-flex items-center gap-1.5 text-[10px] text-[#94A3B8] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              data-testid="vip-plan-toggle-1_month"
+                              checked={vipPlansConfig['1_month'].enabled}
+                              onChange={(e) =>
+                                setVipPlansConfig((prev) => ({
+                                  ...prev,
+                                  '1_month': { ...prev['1_month'], enabled: e.target.checked }
+                                }))
+                              }
+                              className="accent-amber-400 cursor-pointer"
+                            />
+                            <span>1M Enabled</span>
+                          </label>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min="0.01"
+                            max="100000"
+                            step="0.01"
+                            data-testid="vip-membership-price-input"
+                            aria-label="1-Month Base Price USDT"
+                            value={vipMembershipPrice}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setVipMembershipPrice(val);
+                              setVipPlansConfig((prev) => ({
+                                ...prev,
+                                '1_month': { ...prev['1_month'], price: val }
+                              }));
+                            }}
+                            className="w-full bg-[#07090d] border border-[#272a31] focus:border-[#ffd700] rounded-lg pl-2.5 pr-12 py-1.5 text-xs text-white font-mono-numbers outline-none font-bold"
+                            required
+                          />
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-amber-400 pointer-events-none">
+                            USDT
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 2-Month & 1-Year Discount % Controls + Live Final Price Previews */}
+                      {(
+                        [
+                          {
+                            id: '2_months' as const,
+                            label: '2 Months',
+                            discountVal: vipDiscount2Months,
+                            setDiscountVal: setVipDiscount2Months,
+                            discountTestId: 'vip-discount-input-2_months'
+                          },
+                          {
+                            id: '1_year' as const,
+                            label: '1 Year (12M)',
+                            discountVal: vipDiscount1Year,
+                            setDiscountVal: setVipDiscount1Year,
+                            discountTestId: 'vip-discount-input-1_year'
+                          }
+                        ]
+                      ).map((tier) => {
+                        const baseNum = parseFloat(vipMembershipPrice || '25');
+                        const discNum = parseFloat(tier.discountVal || '0');
+                        const preview = calculateVipPlanPricing(
+                          tier.id,
+                          Number.isFinite(baseNum) && baseNum > 0 ? baseNum : 25,
+                          Number.isFinite(discNum) ? discNum : 0,
+                          vipPlansConfig[tier.id].enabled
+                        );
+                        return (
+                          <div
+                            key={tier.id}
+                            className="p-2.5 rounded-lg bg-[#0b0e14] border border-[#272a31] space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
                                 <input
                                   type="checkbox"
-                                  data-testid={`vip-plan-toggle-${plan.id}`}
-                                  checked={cfg.enabled}
+                                  data-testid={`vip-plan-toggle-${tier.id}`}
+                                  checked={vipPlansConfig[tier.id].enabled}
                                   onChange={(e) =>
                                     setVipPlansConfig((prev) => ({
                                       ...prev,
-                                      [plan.id]: { ...prev[plan.id], enabled: e.target.checked }
+                                      [tier.id]: { ...prev[tier.id], enabled: e.target.checked }
                                     }))
                                   }
                                   className="accent-amber-400 cursor-pointer shrink-0"
-                                  title={`Enable ${plan.label} plan`}
                                 />
-                                <span className="text-[11px] font-bold text-white whitespace-nowrap">{plan.label}</span>
+                                <span className="text-[11px] font-bold text-white truncate">{tier.label}</span>
                               </div>
-                              <div className="relative w-28 shrink-0">
+                              <div className="relative w-24 shrink-0">
                                 <input
                                   type="number"
-                                  min="0.01"
-                                  max="100000"
+                                  min="0"
+                                  max="100"
                                   step="0.01"
-                                  data-testid={plan.id === '1_month' ? 'vip-membership-price-input' : `vip-plan-price-${plan.id}`}
-                                  aria-label={`${plan.label} VIP Price USDT`}
-                                  value={cfg.price}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setVipPlansConfig((prev) => ({
-                                      ...prev,
-                                      [plan.id]: { ...prev[plan.id], price: val }
-                                    }));
-                                    if (plan.id === '1_month') {
-                                      setVipMembershipPrice(val);
-                                    }
-                                  }}
-                                  className="w-full bg-[#07090d] border border-[#272a31] focus:border-[#ffd700] rounded-lg pl-2 pr-9 py-1 text-xs text-white font-mono-numbers outline-none font-bold"
+                                  data-testid={tier.discountTestId}
+                                  aria-label={`${tier.label} Discount Percentage`}
+                                  value={tier.discountVal}
+                                  onChange={(e) => tier.setDiscountVal(e.target.value)}
+                                  className="w-full bg-[#07090d] border border-[#272a31] focus:border-[#ffd700] rounded-lg pl-2 pr-8 py-1 text-xs text-white font-mono-numbers outline-none font-bold"
                                   required
                                 />
-                                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-amber-400 pointer-events-none">
-                                  USDT
+                                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold text-emerald-400 pointer-events-none">
+                                  % OFF
                                 </span>
                               </div>
                             </div>
-                          );
-                        })}
+                            <div className="flex items-center justify-between text-[10px] font-mono-numbers text-[#94A3B8]">
+                              <span>Orig: {preview.original_price.toFixed(2)} USDT</span>
+                              <span data-testid={`vip-preview-final-${tier.id}`} className="text-amber-300 font-bold">
+                                Final: {preview.price.toFixed(2)} USDT
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Global Purchase & Renewal Controls */}
+                      <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        <label className="p-2 rounded-lg bg-[#0b0e14] border border-[#272a31] flex items-center gap-1.5 text-[10.5px] text-white font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="vip-toggle-purchases"
+                            checked={vipPurchasesEnabled}
+                            onChange={(e) => setVipPurchasesEnabled(e.target.checked)}
+                            className="accent-amber-400 cursor-pointer shrink-0"
+                          />
+                          <span className="truncate">New Purchases</span>
+                        </label>
+                        <label className="p-2 rounded-lg bg-[#0b0e14] border border-[#272a31] flex items-center gap-1.5 text-[10.5px] text-white font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="vip-toggle-renewals"
+                            checked={vipRenewalsEnabled}
+                            onChange={(e) => setVipRenewalsEnabled(e.target.checked)}
+                            className="accent-amber-400 cursor-pointer shrink-0"
+                          />
+                          <span className="truncate">VIP Renewals</span>
+                        </label>
                       </div>
                     </div>
-                    <p className="text-[11px] text-amber-300/90 leading-relaxed">
-                      Configure independent prices &amp; availability for 1 Month, 2 Months, and 1 Year VIP subscriptions.
-                    </p>
                   </div>
 
                   <div className="bg-[#07090d] p-3.5 sm:p-4 rounded-xl border border-[#1f2737] flex flex-col justify-between gap-2 min-w-0">

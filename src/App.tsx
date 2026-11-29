@@ -20,6 +20,7 @@ import LeaderboardView from './components/LeaderboardView';
 import SupportView from './components/SupportView';
 import TransactionHistoryView from './components/TransactionHistoryView';
 import TransactionHistoryPage from './pages/TransactionHistoryPage';
+import VipMembershipPage from './pages/VipMembershipPage';
 import NotificationsModal from './components/NotificationsModal';
 import TermsPage from './pages/TermsPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
@@ -180,6 +181,7 @@ function LotteryAppContent() {
     'tickets',
     'transactions',
     'profile',
+    'vip-membership',
     'promotion',
     'rewards',
     'daily-bonus',
@@ -350,6 +352,9 @@ function LotteryAppContent() {
     } else if (clean === '/profile') {
       setActiveTab('profile', false);
       document.title = 'Player Profile · EarnFlow.in';
+    } else if (clean === '/vip-membership' || clean === '/vip') {
+      setActiveTab('vip-membership', false);
+      document.title = 'VIP Membership · EarnFlow.in';
     } else if (clean === '/wallet') {
       setActiveTab('wallet', false);
       document.title = 'USDT Wallet & 24h Payouts · EarnFlow.in';
@@ -437,6 +442,7 @@ function LotteryAppContent() {
       'tickets': '/my-tickets',
       'wallet': '/wallet',
       'profile': '/profile',
+      'vip-membership': '/vip-membership',
       'promotion': '/promotion',
       'transactions': '/transaction-history',
       'refund-policy': '/refund-policy',
@@ -574,6 +580,9 @@ function LotteryAppContent() {
       } else if (cleanPath === '/leaderboard' || window.location.hash === '#leaderboard' || search.get('tab') === 'leaderboard') {
         setActiveTab('leaderboard', false);
         document.title = 'Leaderboard · EarnFlow.in';
+      } else if (cleanPath === '/vip-membership' || cleanPath === '/vip' || search.get('tab') === 'vip-membership' || search.get('tab') === 'vip') {
+        setActiveTab('vip-membership', false);
+        document.title = 'VIP Membership · EarnFlow.in';
       } else if (!gr && (cleanPath === '/' || cleanPath === '' || cleanPath === '/profile' || cleanPath === '/wallet')) {
         const tab = search.get('tab') || (cleanPath === '/profile' ? 'profile' : cleanPath === '/wallet' ? 'wallet' : null);
         if (tab) {
@@ -852,12 +861,7 @@ function LotteryAppContent() {
           <div className={currentGameRoute ? 'flex-1 min-h-0 flex flex-col overflow-hidden h-full' : 'w-full min-w-0 flex-1 px-2.5 xs:px-4 sm:px-6 lg:px-8'}>
             {/* DEDICATED SEPARATE PAGE: TRANSACTION HISTORY */}
             {(isTransactionRoute || activeTab === 'transactions') ? (user ? (
-              <TransactionHistoryPage
-                onBackToWallet={() => {
-                  handleSelectTab('wallet');
-                }}
-                onBackToHome={handleGoHome}
-              />
+              <TransactionHistoryPage />
             ) : (
               <AuthRequiredPrompt
                 title="Transaction History"
@@ -944,6 +948,17 @@ function LotteryAppContent() {
                     title="Player Profile & Account Settings"
                     onLogin={() => setIsAuthModalOpen(true)}
                     onHome={() => setActiveTab('lotteries')}
+                  />
+                ))}
+
+                {/* VIEW 6: DEDICATED VIP MEMBERSHIP PURCHASE & HISTORY PAGE */}
+                {activeTab === 'vip-membership' && (user ? (
+                  <VipMembershipPage />
+                ) : (
+                  <AuthRequiredPrompt
+                    title="VIP Membership"
+                    onLogin={() => requireAuth({ type: 'tab', tab: 'vip-membership' })}
+                    onHome={handleGoHome}
                   />
                 ))}
 

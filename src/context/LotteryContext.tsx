@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { GAMES } from '../engine';
 import { normalizeReferralSettings } from '../utils/referralConfig';
+import { normalizeVipConfig } from '../utils/vipPricing';
 import {
   OTP_COOLDOWN_SECONDS,
   OtpOperationType,
@@ -1233,34 +1234,18 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     return trimmed;
   };
 
-  const normalizeVipPlans = (rawPlans: any, fallbackOneMonth = 25) => {
-    const p1 = Number(rawPlans?.['1_month']?.price ?? fallbackOneMonth);
-    const p2 = Number(rawPlans?.['2_months']?.price ?? 45);
-    const p3 = Number(rawPlans?.['1_year']?.price ?? 200);
+  const normalizeVipPlans = (
+    rawPlans: any,
+    fallbackOneMonth = 25,
+    rawPurchasesEnabled?: boolean,
+    rawRenewalsEnabled?: boolean
+  ) => {
+    const cfg = normalizeVipConfig(rawPlans, fallbackOneMonth, rawPurchasesEnabled, rawRenewalsEnabled);
     return {
-      '1_month': {
-        id: '1_month',
-        label: rawPlans?.['1_month']?.label || '1 Month',
-        duration_months: 1,
-        duration_years: 0,
-        price: Number.isFinite(p1) && p1 > 0 ? Math.round(p1 * 100) / 100 : 25,
-        enabled: rawPlans?.['1_month']?.enabled !== false
-      },
-      '2_months': {
-        id: '2_months',
-        label: rawPlans?.['2_months']?.label || '2 Months',
-        duration_months: 2,
-        duration_years: 0,
-        price: Number.isFinite(p2) && p2 > 0 ? Math.round(p2 * 100) / 100 : 45,
-        enabled: rawPlans?.['2_months']?.enabled !== false
-      },
-      '1_year': {
-        id: '1_year',
-        label: rawPlans?.['1_year']?.label || '1 Year',
-        duration_months: 0,
-        duration_years: 1,
-        price: Number.isFinite(p3) && p3 > 0 ? Math.round(p3 * 100) / 100 : 200,
-        enabled: rawPlans?.['1_year']?.enabled !== false
+      ...cfg.plans,
+      _meta: {
+        vipPurchasesEnabled: cfg.vipPurchasesEnabled,
+        vipRenewalsEnabled: cfg.vipRenewalsEnabled
       }
     };
   };
@@ -1271,7 +1256,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     maxWithdrawal: 10000.0,
     houseFeePercent: 5,
     vipMembershipPrice: 25.0,
-    vipPlans: normalizeVipPlans(null, 25.0),
+    vipPurchasesEnabled: true,
+    vipRenewalsEnabled: true,
+    vipPlans: normalizeVipPlans(null, 25.0, true, true),
     supportEmail: 'earnflow.user@gmail.com',
     usernameChangeFee: 5.0,
     apkDownloadUrl: '/download/earnflow.apk',
@@ -1390,8 +1377,27 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
             }
           });
           const authoritativePlans = plansRow?.value || globalRow?.value?.vipPlans;
-          merged.vipPlans = normalizeVipPlans(authoritativePlans, Number(merged.vipMembershipPrice ?? 25));
+          const purchasesEnabled =
+            globalRow?.value?.vipPurchasesEnabled !== undefined
+              ? Boolean(globalRow.value.vipPurchasesEnabled)
+              : authoritativePlans?._meta?.vipPurchasesEnabled !== undefined
+                ? Boolean(authoritativePlans._meta.vipPurchasesEnabled)
+                : true;
+          const renewalsEnabled =
+            globalRow?.value?.vipRenewalsEnabled !== undefined
+              ? Boolean(globalRow.value.vipRenewalsEnabled)
+              : authoritativePlans?._meta?.vipRenewalsEnabled !== undefined
+                ? Boolean(authoritativePlans._meta.vipRenewalsEnabled)
+                : true;
+          merged.vipPlans = normalizeVipPlans(
+            authoritativePlans,
+            Number(merged.vipMembershipPrice ?? 25),
+            purchasesEnabled,
+            renewalsEnabled
+          );
           merged.vipMembershipPrice = merged.vipPlans['1_month'].price;
+          merged.vipPurchasesEnabled = purchasesEnabled;
+          merged.vipRenewalsEnabled = renewalsEnabled;
           // Authoritative source for referralSettings is always 'referral_settings', synced with 'global'
           const authoritativeRef = refRow?.value || globalRow?.value?.referralSettings;
           if (authoritativeRef) {
@@ -1442,11 +1448,27 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         return { success: false, error: errMsg };
       }
 
+      const nextPurchasesEnabled =
+        newSettings.vipPurchasesEnabled !== undefined
+          ? Boolean(newSettings.vipPurchasesEnabled)
+          : platformSettings.vipPurchasesEnabled !== false;
+      const nextRenewalsEnabled =
+        newSettings.vipRenewalsEnabled !== undefined
+          ? Boolean(newSettings.vipRenewalsEnabled)
+          : platformSettings.vipRenewalsEnabled !== false;
+
       const parsedPlans = newSettings.vipPlans
-        ? normalizeVipPlans(newSettings.vipPlans, Number(newSettings.vipMembershipPrice ?? platformSettings.vipMembershipPrice ?? 25))
+        ? normalizeVipPlans(
+            newSettings.vipPlans,
+            Number(newSettings.vipMembershipPrice ?? platformSettings.vipMembershipPrice ?? 25),
+            nextPurchasesEnabled,
+            nextRenewalsEnabled
+          )
         : normalizeVipPlans(
             platformSettings.vipPlans,
-            parseFloat(newSettings.vipMembershipPrice !== undefined ? newSettings.vipMembershipPrice : (platformSettings.vipMembershipPrice ?? 25))
+            parseFloat(newSettings.vipMembershipPrice !== undefined ? newSettings.vipMembershipPrice : (platformSettings.vipMembershipPrice ?? 25)),
+            nextPurchasesEnabled,
+            nextRenewalsEnabled
           );
 
       if (newSettings.vipMembershipPrice !== undefined && !newSettings.vipPlans) {
@@ -1483,6 +1505,8 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         maxWithdrawal: parseFloat(newSettings.maxWithdrawal !== undefined ? newSettings.maxWithdrawal : platformSettings.maxWithdrawal),
         houseFeePercent: parsedHouseFee,
         vipMembershipPrice: parsedVipPrice,
+        vipPurchasesEnabled: nextPurchasesEnabled,
+        vipRenewalsEnabled: nextRenewalsEnabled,
         vipPlans: parsedPlans,
         supportEmail: (newSettings.supportEmail || platformSettings.supportEmail).trim(),
         usernameChangeFee: parseFloat(newSettings.usernameChangeFee !== undefined ? newSettings.usernameChangeFee : (platformSettings.usernameChangeFee ?? 5.0)),
@@ -2346,6 +2370,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     }
     if (effectivePath === '/wallet' || hash === 'wallet' || tabParam === 'wallet') return 'wallet';
     if (effectivePath === '/profile' || hash === 'profile' || tabParam === 'profile') return 'profile';
+    if (effectivePath === '/vip-membership' || effectivePath === '/vip' || hash === 'vip-membership' || hash === 'vip' || tabParam === 'vip-membership' || tabParam === 'vip') return 'vip-membership';
     if (effectivePath === '/promotion' || effectivePath === '/promotions' || effectivePath === '/referral' || hash === 'promotion' || tabParam === 'promotion') return 'promotion';
     if (effectivePath === '/transactions' || effectivePath === '/transaction-history' || hash === 'transactions' || hash === 'transaction-history' || tabParam === 'transactions' || tabParam === 'transaction-history') return 'transactions';
     if (effectivePath === '/leaderboard' || hash === 'leaderboard' || tabParam === 'leaderboard') return 'leaderboard';
@@ -2396,6 +2421,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     } else if (tabName === 'profile') {
       targetPath = '/profile';
       pageTitle = 'Player Profile · EarnFlow.in';
+    } else if (tabName === 'vip-membership') {
+      targetPath = '/vip-membership';
+      pageTitle = 'VIP Membership · EarnFlow.in';
     } else if (tabName === 'promotion') {
       targetPath = '/promotion';
       pageTitle = 'Promotions & Referral Hub · EarnFlow.in';
@@ -2781,19 +2809,22 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     if (!user?.id || !profile?.vip_expires_at || profile?.vip_status !== 'active') return;
     const expMs = new Date(profile.vip_expires_at).getTime();
     const waitMs = expMs - (Date.now() + serverTimeOffsetMs);
-    if (waitMs <= 0) {
-      fetchProfile(user.id);
-      fetchVipMembershipLogs(user.id);
-      refreshEvents();
-      setRewardsSyncTick((t) => t + 1);
-      return;
-    }
-    if (waitMs > 24 * 3600 * 1000) return; // Safe timer limit
-    const t = setTimeout(() => {
+    const handleExpirySync = async () => {
+      try {
+        await supabase.rpc('sync_my_vip_expiry_secure');
+      } catch {}
       fetchProfile(user.id);
       fetchVipMembershipLogs(user.id);
       refreshEvents();
       setRewardsSyncTick((n) => n + 1);
+    };
+    if (waitMs <= 0) {
+      handleExpirySync();
+      return;
+    }
+    if (waitMs > 24 * 3600 * 1000) return; // Safe timer limit
+    const t = setTimeout(() => {
+      handleExpirySync();
     }, waitMs + 300);
     return () => clearTimeout(t);
   }, [user?.id, profile?.vip_expires_at, profile?.vip_status, serverTimeOffsetMs]);

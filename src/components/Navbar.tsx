@@ -148,10 +148,10 @@ export default function Navbar({
       {/* ======================================================== */}
       <header
         data-testid="site-header"
-        className={`sticky top-0 z-40 bg-[#0B0F19]/95 backdrop-blur-xl border-b border-[rgba(245,196,81,0.18)] ${isInGameRoom ? 'ef-room-navbar' : ''}`}
+        className={`sticky top-0 z-40 bg-[#0B0F19]/95 backdrop-blur-xl border-b border-[rgba(245,196,81,0.18)] ${isInGameRoom ? 'ef-room-navbar h-12 sm:h-14' : 'h-12 xs:h-13 sm:h-14'}`}
       >
-        <div className="w-full max-w-7xl 2xl:max-w-[1600px] 3xl:max-w-[1800px] 4k:max-w-[2000px] mx-auto px-2 max-[359px]:px-1.5 xs:px-3 sm:px-4 lg:px-6 xl:px-8">
-          <div className={`flex items-center justify-between gap-1.5 min-w-0 ${isInGameRoom ? 'ef-room-navbar-inner h-12 sm:h-14' : 'h-12 xs:h-13 sm:h-14'}`}>
+        <div className="w-full h-full max-w-7xl 2xl:max-w-[1600px] 3xl:max-w-[1800px] 4k:max-w-[2000px] mx-auto px-2 max-[359px]:px-1.5 xs:px-3 sm:px-4 lg:px-6 xl:px-8">
+          <div className={`flex items-center justify-between gap-1.5 min-w-0 h-full ${isInGameRoom ? 'ef-room-navbar-inner' : ''}`}>
 
             {/* LEFT: Sidebar Toggle & EarnFlow.in Branding */}
             <div className="flex items-center gap-1.5 max-[359px]:gap-1 xs:gap-2 sm:gap-2.5 shrink-0 min-w-0">

@@ -133,8 +133,8 @@ export default function LotteryCard({
       if (onShowResult) onShowResult(event);
       else if (onSelect) onSelect(event);
     } else if (isVipLockedForUser) {
-      showToast?.('VIP Membership required. Upgrade to VIP Player to enter VIP Events.', 'info');
-      setActiveTab?.('profile');
+      showToast?.('VIP Membership required. Become a VIP Member to enter VIP Events.', 'info');
+      setActiveTab?.('vip-membership');
     } else {
       if (onEnterRoom) onEnterRoom(event);
       else if (onSelect) onSelect(event);

@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
-  ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   Check,
   Clock,
@@ -14,8 +12,6 @@ import {
   Lock,
   RefreshCw,
   Search,
-  Sparkles,
-  Wallet,
   X,
   ChevronLeft,
   ChevronRight,
@@ -102,12 +98,8 @@ function TxIdControl({
   );
 }
 
-export default function TransactionHistoryPage({
-  onBackToWallet,
-  onBackToHome,
-}: TransactionHistoryPageProps) {
+export default function TransactionHistoryPage(_props: TransactionHistoryPageProps) {
   const {
-    wallet,
     user,
     setIsAuthModalOpen,
     withdrawals = [],
@@ -119,7 +111,6 @@ export default function TransactionHistoryPage({
     loadingLedger,
     fetchWalletLedger,
     fetchWithdrawals,
-    setActiveTab,
   } = useLottery();
 
   const [activeSubTab, setActiveSubTab] = useState<HistoryTab>('all');
@@ -149,18 +140,6 @@ export default function TransactionHistoryPage({
     } finally {
       setTimeout(() => setIsRefreshing(false), 350);
     }
-  };
-
-  const handleBack = () => {
-    if (onBackToWallet) {
-      onBackToWallet();
-      return;
-    }
-    if (onBackToHome) {
-      onBackToHome();
-      return;
-    }
-    setActiveTab?.('wallet');
   };
 
   const handleCopyTxId = async (rowKey: string, txId: string) => {
@@ -255,31 +234,6 @@ export default function TransactionHistoryPage({
     });
   }, [withdrawals, normalizedQuery]);
 
-  // Real summary stats computed solely from loaded records
-  const summaryStats = useMemo(() => {
-    const totalInflow = walletLedger.reduce((acc: number, tx: any) => {
-      const val = Number(tx.amount || 0);
-      return val > 0 ? acc + val : acc;
-    }, 0);
-
-    const activePendingDeposits = deposits.filter((dep: any) => {
-      const st = String(dep.status || '').toLowerCase();
-      if (!['waiting', 'confirming', 'sending'].includes(st)) return false;
-      const createdAtMs = dep.created_at ? new Date(dep.created_at).getTime() : 0;
-      return createdAtMs === 0 || nowMs - createdAtMs < 15 * 60 * 1000;
-    }).length;
-
-    const pendingWithdrawals = withdrawals.filter((w: any) =>
-      ['pending', 'processing'].includes(String(w.status || '').toLowerCase())
-    ).length;
-
-    return {
-      totalRecords: walletLedger.length,
-      totalInflow,
-      pendingCount: activePendingDeposits + pendingWithdrawals,
-    };
-  }, [walletLedger, deposits, withdrawals, nowMs]);
-
   // Active paginated slice for current tab
   const activeRows =
     activeSubTab === 'all'
@@ -318,13 +272,6 @@ export default function TransactionHistoryPage({
             >
               Sign In to Continue
             </button>
-            <button
-              type="button"
-              onClick={handleBack}
-              className="px-5 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 font-semibold text-sm border border-white/10 transition-colors"
-            >
-              Back
-            </button>
           </div>
         </div>
       </div>
@@ -334,34 +281,24 @@ export default function TransactionHistoryPage({
   return (
     <div
       data-testid="transaction-history-page"
-      className="w-full max-w-6xl mx-auto px-3 sm:px-4 xl:px-8 py-4 sm:py-6 pb-24 md:pb-10 space-y-4 sm:space-y-6"
+      className="w-full max-w-6xl mx-auto px-2.5 xs:px-3 sm:px-4 xl:px-8 py-4 sm:py-6 pb-8 space-y-4 sm:space-y-5"
     >
-      {/* Header Bar */}
+      {/* Header Bar (No Back to Home / Back to Wallet buttons) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={handleBack}
-            aria-label="Back to Wallet"
-            className="mt-0.5 sm:mt-0 inline-flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-[#10192b] border border-white/10 text-slate-300 hover:text-white hover:border-amber-500/40 transition-colors shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight truncate">
-              Transaction History
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 truncate">
-              Your complete record of deposits, withdrawals, game wins, and rewards
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight truncate">
+            Transaction History
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400 truncate">
+            Your complete record of deposits, withdrawals, game wins, and rewards
+          </p>
         </div>
 
         <button
           type="button"
           onClick={handleRefresh}
           disabled={isRefreshing || loadingLedger || loadingDeposits}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#10192b] border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white hover:border-amber-500/40 transition-colors disabled:opacity-60 shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#10192b] border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white hover:border-amber-500/40 transition-colors disabled:opacity-60 shrink-0 cursor-pointer"
         >
           <RefreshCw
             className={`w-3.5 h-3.5 text-amber-400 ${
@@ -370,53 +307,6 @@ export default function TransactionHistoryPage({
           />
           <span>Refresh</span>
         </button>
-      </div>
-
-      {/* Summary Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
-        <div className="bg-[#0e172a] border border-white/10 rounded-xl p-3 sm:p-4 min-w-0">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">
-              Available Balance
-            </span>
-            <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-white tabular-nums truncate">
-            {Number(wallet?.balance || 0).toFixed(2)}{' '}
-            <span className="text-[11px] sm:text-xs font-bold text-amber-400">USDT</span>
-          </p>
-        </div>
-
-        <div className="bg-[#0e172a] border border-white/10 rounded-xl p-3 sm:p-4 min-w-0">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">
-              Total Credited
-            </span>
-            <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          </div>
-          <p className="text-base sm:text-xl font-extrabold text-emerald-400 tabular-nums truncate">
-            +{summaryStats.totalInflow.toFixed(2)}{' '}
-            <span className="text-[11px] sm:text-xs font-bold text-emerald-300/80">USDT</span>
-          </p>
-        </div>
-
-        <div className="col-span-2 md:col-span-1 bg-[#0e172a] border border-white/10 rounded-xl p-3 sm:p-4 min-w-0">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">
-              Records &amp; Pending
-            </span>
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          </div>
-          <div className="flex items-baseline gap-2.5 flex-wrap">
-            <p className="text-base sm:text-xl font-extrabold text-white tabular-nums">
-              {summaryStats.totalRecords}{' '}
-              <span className="text-[11px] sm:text-xs font-medium text-slate-400">Entries</span>
-            </p>
-            <span className="text-xs font-semibold text-amber-400 tabular-nums">
-              {summaryStats.pendingCount} Pending
-            </span>
-          </div>
-        </div>
       </div>
 
       {/* Main Ledger Card */}

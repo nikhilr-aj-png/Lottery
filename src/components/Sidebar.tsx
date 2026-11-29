@@ -12,6 +12,7 @@ import {
   Menu
 } from 'lucide-react';
 import { useLottery } from '../context/LotteryContext';
+import { useDocumentScrollLock } from '../utils/scrollLock';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -55,16 +56,7 @@ export default function Sidebar({
   const { wallet } = useLottery();
 
   // Prevent background scrolling when mobile drawer is open outside Game Room
-  useEffect(() => {
-    if (isOpen && !isInGameRoom) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen, isInGameRoom]);
+  useDocumentScrollLock(Boolean(isOpen && !isInGameRoom));
 
   // Handle ESC key to dismiss mobile drawer
   useEffect(() => {
@@ -152,7 +144,9 @@ export default function Sidebar({
       )}
 
       {/* Navigation Sections — Scrollable Menu Items Area */}
-      <div
+      <nav
+        aria-label="Navigation Menu"
+        data-testid={inGameMode ? 'user-game-sidebar-nav' : 'user-sidebar-nav'}
         className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar pr-0.5 overscroll-contain ${inGameMode ? 'space-y-0.5 lg:space-y-2' : 'space-y-2'
           }`}
       >
@@ -216,7 +210,7 @@ export default function Sidebar({
             </div>
           </div>
         ))}
-      </div>
+      </nav>
 
       {/* Bottom Balance Widget */}
       <div className={`shrink-0 mt-auto border-t border-[#1F2737] bg-[#0B0F19] z-20 ${inGameMode ? 'pt-1 sm:pt-1.5 lg:pt-2' : 'pt-2'}`}>
@@ -286,7 +280,7 @@ export default function Sidebar({
       <aside
         aria-label="User Navigation Sidebar"
         data-testid="user-desktop-sidebar"
-        className={`hidden lg:flex flex-col shrink-0 bg-[#0B0F19] border-r border-[#1F2737] transition-[width] duration-250 ease-in-out will-change-[width] z-30 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] overflow-hidden ${isCollapsed ? 'w-[68px]' : 'w-64'
+        className={`hidden lg:flex flex-col shrink-0 bg-[#0B0F19] border-r border-[#1F2737] transition-[width] duration-250 ease-in-out will-change-[width] z-30 lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:h-[calc(100dvh-3.5rem)] lg:overscroll-contain overflow-hidden ${isCollapsed ? 'w-[68px]' : 'w-64'
           }`}
       >
         {renderSidebarBody(false, isCollapsed)}
@@ -294,15 +288,15 @@ export default function Sidebar({
 
       {/* 2. Mobile/Tablet Slide-out Drawer (< 1024px when Top Navbar is visible) */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div className="fixed inset-0 z-50 lg:hidden overscroll-contain">
           <div
             onClick={onClose}
-            className="absolute inset-0 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+            className="absolute inset-0 bg-black/80 backdrop-blur-sm touch-none animate-in fade-in duration-200"
           />
           <aside
             aria-label="Mobile Navigation Drawer"
             data-testid="user-mobile-drawer"
-            className="absolute top-0 bottom-0 left-0 w-[276px] sm:w-72 max-w-[88vw] bg-[#0B0F19] border-r border-[#1F2737] shadow-2xl animate-in slide-in-from-left duration-250 z-10 flex flex-col"
+            className="absolute top-0 bottom-0 left-0 w-[276px] sm:w-72 max-w-[88vw] h-full max-h-[100dvh] bg-[#0B0F19] border-r border-[#1F2737] shadow-2xl overscroll-contain animate-in slide-in-from-left duration-250 z-10 flex flex-col"
           >
             <div className="flex items-center justify-between px-3 h-13 xs:h-14 border-b border-[#1F2737] shrink-0 bg-[#0B0F19]">
               <div
