@@ -1,4 +1,6 @@
-export type VipPlanId = '1_month' | '2_months' | '1_year';
+export type VipPlanId = '1_month' | '3_months' | '6_months' | '1_year';
+
+export const VIP_PLAN_IDS: VipPlanId[] = ['1_month', '3_months', '6_months', '1_year'];
 
 export interface VipPlanComputed {
   id: VipPlanId;
@@ -22,6 +24,26 @@ export interface NormalizedVipConfig {
   plans: Record<VipPlanId, VipPlanComputed>;
 }
 
+const PLAN_MONTHS: Record<VipPlanId, number> = {
+  '1_month': 1,
+  '3_months': 3,
+  '6_months': 6,
+  '1_year': 12,
+};
+
+const PLAN_LABELS: Record<VipPlanId, string> = {
+  '1_month': '1 Month',
+  '3_months': '3 Months',
+  '6_months': '6 Months',
+  '1_year': '1 Year',
+};
+
+const DEFAULT_DISCOUNTS: Record<Exclude<VipPlanId, '1_month'>, number> = {
+  '3_months': 10,
+  '6_months': 20,
+  '1_year': 30,
+};
+
 function roundMoney(val: number): number {
   return Math.round((Number(val) + Number.EPSILON) * 100) / 100;
 }
@@ -29,6 +51,17 @@ function roundMoney(val: number): number {
 function clampDiscount(val: number): number {
   if (!Number.isFinite(val)) return 0;
   return Math.min(100, Math.max(0, val));
+}
+
+export function formatVipPlanLabel(planId?: string | null, vipSource?: string | null): string {
+  const key = String(planId || '').trim().toLowerCase() as VipPlanId;
+  if (key in PLAN_LABELS) {
+    return PLAN_LABELS[key];
+  }
+  if (vipSource === 'admin_granted') {
+    return 'Admin Granted';
+  }
+  return 'VIP Access';
 }
 
 /**
@@ -44,8 +77,8 @@ export function calculateVipPlanPricing(
   enabled: boolean = true
 ): VipPlanComputed {
   const safeBase = Number.isFinite(monthlyBasePrice) && monthlyBasePrice > 0 ? roundMoney(monthlyBasePrice) : 25;
-  const months = planId === '1_month' ? 1 : planId === '2_months' ? 2 : 12;
-  const label = planId === '1_month' ? '1 Month' : planId === '2_months' ? '2 Months' : '1 Year';
+  const months = PLAN_MONTHS[planId];
+  const label = PLAN_LABELS[planId];
   const safePct = planId === '1_month' ? 0 : clampDiscount(discountPercent);
 
   const originalPrice = roundMoney(safeBase * months);
@@ -81,22 +114,14 @@ export function normalizeVipConfig(
   );
   const monthlyBasePrice = Number.isFinite(rawBase) && rawBase > 0 ? roundMoney(rawBase) : 25;
 
-  const resolveDiscountPct = (planId: '2_months' | '1_year', months: number, defaultPct: number): number => {
+  const resolveDiscountPct = (planId: Exclude<VipPlanId, '1_month'>): number => {
     const rawPlan = rawPlans?.[planId];
     if (rawPlan && rawPlan.discount_percent !== undefined && rawPlan.discount_percent !== null) {
       const parsed = Number(rawPlan.discount_percent);
       if (Number.isFinite(parsed)) return clampDiscount(parsed);
     }
-    const rawLegacyPrice = Number(rawPlan?.price);
-    const original = monthlyBasePrice * months;
-    if (Number.isFinite(rawLegacyPrice) && rawLegacyPrice >= 0 && original > 0) {
-      return clampDiscount(((1 - rawLegacyPrice / original) * 100));
-    }
-    return defaultPct;
+    return DEFAULT_DISCOUNTS[planId];
   };
-
-  const d2 = resolveDiscountPct('2_months', 2, 10);
-  const d3 = resolveDiscountPct('1_year', 12, 20);
 
   const vipPurchasesEnabled =
     rawPurchasesEnabled !== undefined
@@ -118,8 +143,9 @@ export function normalizeVipConfig(
     vipRenewalsEnabled,
     plans: {
       '1_month': calculateVipPlanPricing('1_month', monthlyBasePrice, 0, rawPlans?.['1_month']?.enabled !== false),
-      '2_months': calculateVipPlanPricing('2_months', monthlyBasePrice, d2, rawPlans?.['2_months']?.enabled !== false),
-      '1_year': calculateVipPlanPricing('1_year', monthlyBasePrice, d3, rawPlans?.['1_year']?.enabled !== false),
+      '3_months': calculateVipPlanPricing('3_months', monthlyBasePrice, resolveDiscountPct('3_months'), rawPlans?.['3_months']?.enabled !== false),
+      '6_months': calculateVipPlanPricing('6_months', monthlyBasePrice, resolveDiscountPct('6_months'), rawPlans?.['6_months']?.enabled !== false),
+      '1_year': calculateVipPlanPricing('1_year', monthlyBasePrice, resolveDiscountPct('1_year'), rawPlans?.['1_year']?.enabled !== false),
     },
   };
 }
@@ -141,17 +167,14 @@ export function computeCalendarVipExpiry(
   const d = new Date(base.getTime());
   const origDate = d.getUTCDate();
 
-  if (planId === '1_month' || planId === '2_months') {
-    const addM = planId === '1_month' ? 1 : 2;
-    d.setUTCMonth(d.getUTCMonth() + addM);
-    if (d.getUTCDate() !== origDate) {
-      d.setUTCDate(0);
-    }
-  } else {
+  if (planId === '1_year') {
     d.setUTCFullYear(d.getUTCFullYear() + 1);
-    if (d.getUTCDate() !== origDate) {
-      d.setUTCDate(0);
-    }
+  } else {
+    d.setUTCMonth(d.getUTCMonth() + PLAN_MONTHS[planId]);
+  }
+
+  if (d.getUTCDate() !== origDate) {
+    d.setUTCDate(0);
   }
 
   return d;

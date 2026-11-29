@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLottery } from '../context/LotteryContext';
+import { formatVipPlanLabel } from '../utils/vipPricing';
 import {
   User,
   Wallet,
@@ -248,16 +249,7 @@ export default function ProfileView({ onSwitchToAdmin, onBackToHome }: ProfileVi
           return `${days}d ${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
         };
 
-        const currentPlanLabel =
-          profile?.vip_plan_id === '1_month'
-            ? '1 Month'
-            : profile?.vip_plan_id === '2_months'
-              ? '2 Months'
-              : profile?.vip_plan_id === '1_year'
-                ? '1 Year'
-                : profile?.vip_source === 'admin_granted'
-                  ? 'Admin Granted'
-                  : 'VIP Access';
+        const currentPlanLabel = formatVipPlanLabel(profile?.vip_plan_id, profile?.vip_source);
 
         return (
           <section

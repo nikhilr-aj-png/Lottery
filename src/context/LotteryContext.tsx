@@ -1482,16 +1482,12 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       }
 
       const parsedVipPrice = parsedPlans['1_month'].price;
-      if (
-        !Number.isFinite(parsedVipPrice) ||
-        parsedVipPrice <= 0 ||
-        parsedVipPrice > 100000 ||
-        parsedPlans['2_months'].price <= 0 ||
-        parsedPlans['2_months'].price > 100000 ||
-        parsedPlans['1_year'].price <= 0 ||
-        parsedPlans['1_year'].price > 100000
-      ) {
-        const errMsg = 'All VIP subscription plan prices must be greater than 0 and up to 100,000 USDT.';
+      const allPlansValid = (['1_month', '3_months', '6_months', '1_year'] as const).every((pid) => {
+        const pVal = parsedPlans[pid]?.price;
+        return Number.isFinite(pVal) && (pid === '1_month' ? pVal > 0 : pVal >= 0) && pVal <= 1000000;
+      });
+      if (!Number.isFinite(parsedVipPrice) || parsedVipPrice <= 0 || parsedVipPrice > 100000 || !allPlansValid) {
+        const errMsg = 'One-month VIP base price must be positive and calculated plan prices must be valid.';
         showToast(errMsg, 'error');
         return { success: false, error: errMsg };
       }
@@ -3665,7 +3661,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       requireAuth({ type: 'tab', tab: 'profile' }, 'Please log in to upgrade to VIP Membership.');
       return { success: false, error: 'Authentication required' };
     }
-    const validPlans = ['1_month', '2_months', '1_year'];
+    const validPlans = ['1_month', '3_months', '6_months', '1_year'];
     const isPlanId = validPlans.includes(String(planIdOrIdemKey || '').toLowerCase());
     const resolvedPlanId = isPlanId ? String(planIdOrIdemKey).toLowerCase() : '1_month';
     const resolvedIdemKey = isPlanId ? idempotencyKey : (idempotencyKey || planIdOrIdemKey);

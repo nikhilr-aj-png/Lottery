@@ -176,17 +176,19 @@ export default function TransactionHistoryPage(_props: TransactionHistoryPagePro
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  // Filter All Ledger transactions using TX ID and both raw + formatted Transaction Type
+  // Filter All Ledger transactions using TX ID, description, and both raw + formatted Transaction Type
   const filteredLedger = useMemo(() => {
     if (!normalizedQuery) return walletLedger;
     return walletLedger.filter((tx: any) => {
       const idStr = String(tx.id || '').toLowerCase();
       const rawType = String(tx.transaction_type || '').toLowerCase();
       const formattedType = formatTransactionTypeLabel(tx.transaction_type).toLowerCase();
+      const descStr = String(tx.description || '').toLowerCase();
       return (
         idStr.includes(normalizedQuery) ||
         rawType.includes(normalizedQuery) ||
-        formattedType.includes(normalizedQuery)
+        formattedType.includes(normalizedQuery) ||
+        descStr.includes(normalizedQuery)
       );
     });
   }, [walletLedger, normalizedQuery]);
@@ -495,6 +497,12 @@ export default function TransactionHistoryPage(_props: TransactionHistoryPagePro
                         </span>
                       </div>
 
+                      {tx.description && (
+                        <p className="text-[11px] text-slate-300 leading-snug break-words">
+                          {tx.description}
+                        </p>
+                      )}
+
                       {/* Row 2: Amount + TX ID */}
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span
@@ -761,11 +769,18 @@ export default function TransactionHistoryPage(_props: TransactionHistoryPagePro
                               />
                             </td>
                             <td className="py-3 px-2 xl:px-3">
-                              <span
-                                className={`inline-flex items-center px-2 xl:px-2.5 py-1 rounded-lg border text-[11px] xl:text-xs font-bold whitespace-nowrap ${typeMeta.bg}`}
-                              >
-                                {typeMeta.label}
-                              </span>
+                              <div className="space-y-0.5 min-w-0">
+                                <span
+                                  className={`inline-flex items-center px-2 xl:px-2.5 py-1 rounded-lg border text-[11px] xl:text-xs font-bold whitespace-nowrap ${typeMeta.bg}`}
+                                >
+                                  {typeMeta.label}
+                                </span>
+                                {tx.description && (
+                                  <p className="text-[11px] text-slate-400 leading-snug max-w-xs break-words">
+                                    {tx.description}
+                                  </p>
+                                )}
+                              </div>
                             </td>
                             <td
                               className={`py-3 px-2 xl:px-3 text-right font-extrabold tabular-nums whitespace-nowrap ${
