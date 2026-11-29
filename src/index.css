@@ -322,3 +322,7 @@ body {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+
+.safe-area-pb {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
+}

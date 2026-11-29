@@ -315,7 +315,7 @@ export default function LotteryCard({
                 >
                   <span className="inline-flex items-center gap-1 text-slate-300 font-bold truncate">
                     <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                    <span>Official Historical Archive</span>
+                    <span>Official Result Published</span>
                   </span>
                   <span className="font-mono-numbers text-slate-400 shrink-0">Settled</span>
                 </div>

@@ -781,8 +781,15 @@ function LotteryAppContent() {
   }
 
   // Otherwise: Pure Public User Platform
+  // Game Room uses locked 100dvh shell; User Panel pages use natural document scrolling so mobile browsers reach the full footer cleanly.
   return (
-    <div className="h-screen h-[100dvh] bg-[#0B0F19] text-[#F8FAFC] flex flex-col font-sans overflow-hidden">
+    <div
+      className={
+        isInGameRoom
+          ? 'h-[100dvh] bg-[#0B0F19] text-[#F8FAFC] flex flex-col font-sans overflow-hidden'
+          : 'min-h-screen min-h-[100dvh] bg-[#0B0F19] text-[#F8FAFC] flex flex-col font-sans'
+      }
+    >
       {/* Top Navbar — Hidden during Immersive Game Room Gameplay */}
       {!isInGameRoom && (
         <Navbar
@@ -805,7 +812,13 @@ function LotteryAppContent() {
       )}
 
       {/* Main Layout: Left Navigation Sidebar + Content Area */}
-      <div className="flex-1 min-h-0 flex overflow-hidden w-full max-w-[2000px] mx-auto min-w-0">
+      <div
+        className={
+          isInGameRoom
+            ? 'flex-1 min-h-0 flex overflow-hidden w-full max-w-[2000px] mx-auto min-w-0'
+            : 'flex-1 flex w-full max-w-[2000px] mx-auto min-w-0'
+        }
+      >
 
         {/* Left Navigation Sidebar (Remains visible in compact/responsive form during gameplay) */}
         <Sidebar
@@ -828,15 +841,15 @@ function LotteryAppContent() {
         <main
           id="main-content"
           aria-hidden={(!currentGameRoute && isMobileSidebarOpen) || undefined}
-          className={`flex-1 min-w-0 h-full text-left flex flex-col overscroll-contain ${currentGameRoute
-            ? 'overflow-hidden p-0'
+          className={`flex-1 min-w-0 text-left flex flex-col ${isInGameRoom
+            ? 'h-full overflow-hidden p-0'
             : isMobileSidebarOpen
-              ? 'overflow-hidden pointer-events-none select-none pt-2.5 sm:pt-3.5 pb-0'
-              : 'overflow-y-auto pt-2.5 sm:pt-3.5 pb-0'
+              ? 'pointer-events-none select-none pt-2.5 sm:pt-3.5 pb-0'
+              : 'pt-2.5 sm:pt-3.5 pb-0'
             }`}
         >
 
-          <div className={currentGameRoute ? 'flex-1 min-h-0 flex flex-col overflow-hidden h-full' : 'w-full min-w-0 flex-grow shrink-0 px-2.5 xs:px-4 sm:px-6 lg:px-8'}>
+          <div className={currentGameRoute ? 'flex-1 min-h-0 flex flex-col overflow-hidden h-full' : 'w-full min-w-0 flex-1 px-2.5 xs:px-4 sm:px-6 lg:px-8'}>
             {/* DEDICATED SEPARATE PAGE: TRANSACTION HISTORY */}
             {(isTransactionRoute || activeTab === 'transactions') ? (user ? (
               <TransactionHistoryPage

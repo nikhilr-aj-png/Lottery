@@ -5,25 +5,21 @@ import LotteryShowResultScreen from './LotteryShowResultScreen';
 import {
   Trophy,
   CheckCircle2,
-  Clock,
-  Layers,
   X
 } from 'lucide-react';
 
 /**
  * Four Digit Lottery - Results View
- * Standardized to display ended lottery events using the official LotteryCard design.
- * 
- * Strict Features:
- * 1. Uses the standard LotteryCard from the Available Pool in mode="result".
- * 2. Deduplicates events strictly by event.id (no duplicate cards).
- * 3. Shows ONLY ended events (within retention period) — no active/upcoming pools.
- * 4. Differentiates declared results vs ended events pending official declaration.
- * 5. Clicking "Show Result" or clicking the card opens that exact event in LotteryShowResultScreen.
+ * Standardized to display active eligible finalized lottery results using LotteryCard.
+ *
+ * Strict Lifecycle:
+ * 1. Displays ONLY successfully finalized & published official results (no filters/archive).
+ * 2. Deduplicates events strictly by event.id.
+ * 3. Starts the 1-hour visibility window from authoritative result publication timestamp.
+ * 4. Automatically removes expired results from the Results view after the visibility window ends.
  */
 export default function ResultsView() {
   const { events, tickets, platformSettings, getServerNowMs } = useLottery();
-  const [statusFilter, setStatusFilter] = useState<'recent' | 'archive'>('recent');
   const [selectedShowResultEvent, setSelectedShowResultEvent] = useState<any>(null);
   const [nowTick, setNowTick] = useState<number>(() => (getServerNowMs ? getServerNowMs() : Date.now()));
 
@@ -44,11 +40,10 @@ export default function ResultsView() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 1.0;
   }, [platformSettings?.resultsRetentionHours, platformSettings?.resultsRetention]);
 
-  // Display ONLY successfully finalized & published official results (Recent 1H Window + Historical Archive)
-  const { recentDeclaredEvents, archivedDeclaredEvents } = useMemo(() => {
+  // Display ONLY successfully finalized & published official results within their active visibility window
+  const activeDeclaredEvents = useMemo(() => {
     const seenIds = new Set<string>();
-    const recentList: any[] = [];
-    const archiveList: any[] = [];
+    const activeList: any[] = [];
     const retentionMs = retentionHours * 3600 * 1000;
 
     (events || []).forEach((e: any) => {
@@ -71,28 +66,20 @@ export default function ResultsView() {
         e.ticketVisibilityUntilMs ||
         (publishedAtMs > 0 ? publishedAtMs + retentionMs : 0);
 
+      // Hide once the authoritative publication visibility window expires (no archive tab)
       if (visDeadlineMs > 0 && nowTick >= visDeadlineMs) {
-        archiveList.push(e);
-      } else {
-        recentList.push(e);
+        return;
       }
+
+      activeList.push(e);
     });
 
-    const sortDesc = (a: any, b: any) => {
+    return activeList.sort((a: any, b: any) => {
       const timeA = a.resultPublishedAtMs || a.finalizedAtMs || (a.drawTime ? new Date(a.drawTime).getTime() : 0);
       const timeB = b.resultPublishedAtMs || b.finalizedAtMs || (b.drawTime ? new Date(b.drawTime).getTime() : 0);
       return timeB - timeA;
-    };
-
-    return {
-      recentDeclaredEvents: recentList.sort(sortDesc),
-      archivedDeclaredEvents: archiveList.sort(sortDesc)
-    };
+    });
   }, [events, retentionHours, nowTick]);
-
-  const displayEvents = useMemo(() => {
-    return statusFilter === 'archive' ? archivedDeclaredEvents : recentDeclaredEvents;
-  }, [statusFilter, recentDeclaredEvents, archivedDeclaredEvents]);
 
   return (
     <div
@@ -119,34 +106,13 @@ export default function ResultsView() {
         <div className="flex items-center gap-2 text-xs font-mono-numbers">
           <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Official Records</span>
+            <span>Official Records ({activeDeclaredEvents.length})</span>
           </span>
         </div>
       </div>
 
-      {/* 2. View Switcher — Recent Results (1H Window) and Historical Archive ONLY */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-        {[
-          { key: 'recent', label: `Recent Results (${recentDeclaredEvents.length})`, testId: 'results-tab-recent' },
-          { key: 'archive', label: `Historical Archive (${archivedDeclaredEvents.length})`, testId: 'results-tab-archive' }
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            data-testid={tab.testId}
-            onClick={() => setStatusFilter(tab.key as any)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${statusFilter === tab.key
-                ? 'bg-amber-500 text-black font-extrabold shadow-md shadow-amber-500/20'
-                : 'bg-[#111728] text-[#94A3B8] hover:text-white hover:bg-[#161D30] border border-[#1F2737]'
-              }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* 3. Results Grid — Standard LotteryCard Design */}
-      {displayEvents.length === 0 ? (
+      {/* 2. Results Grid — Direct Active Published Results (No Filter Tabs) */}
+      {activeDeclaredEvents.length === 0 ? (
         <div
           data-testid="results-empty-state"
           className="bg-[#111728] rounded-2xl p-10 border border-[#1F2737] text-center max-w-md mx-auto space-y-3 mt-8"
@@ -155,27 +121,23 @@ export default function ResultsView() {
             <Trophy className="w-6 h-6" />
           </div>
           <h3 className="font-display font-bold text-base text-white">
-            {statusFilter === 'archive'
-              ? 'No Archived Results Yet'
-              : 'No Recent Results Currently Visible'}
+            No Published Results Currently Visible
           </h3>
           <p className="text-xs text-[#94A3B8] leading-relaxed">
-            {statusFilter === 'archive'
-              ? 'Official results move here automatically after their active 1-hour showcase window completes.'
-              : 'Newly published official results appear here automatically with a 1-hour live visibility countdown.'}
+            Newly published official results appear here automatically after finalization and stay visible for their {retentionHours >= 1 ? `${retentionHours}-hour` : `${Math.round(retentionHours * 60)}-minute`} showcase window.
           </p>
         </div>
       ) : (
         <div
-          data-testid={`results-grid-${statusFilter}`}
+          data-testid="results-grid"
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6"
         >
-          {displayEvents.map((event: any) => (
+          {activeDeclaredEvents.map((event: any) => (
             <LotteryCard
               key={event.id}
               event={event}
               mode="result"
-              hideOnExpiry={statusFilter === 'recent'}
+              hideOnExpiry={true}
               onShowResult={(ev) => setSelectedShowResultEvent(ev)}
               onSelect={(ev) => setSelectedShowResultEvent(ev)}
             />

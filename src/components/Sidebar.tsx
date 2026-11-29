@@ -286,7 +286,7 @@ export default function Sidebar({
       <aside
         aria-label="User Navigation Sidebar"
         data-testid="user-desktop-sidebar"
-        className={`hidden lg:flex flex-col shrink-0 bg-[#0B0F19] border-r border-[#1F2737] transition-[width] duration-250 ease-in-out will-change-[width] z-30 h-full overflow-hidden ${isCollapsed ? 'w-[68px]' : 'w-64'
+        className={`hidden lg:flex flex-col shrink-0 bg-[#0B0F19] border-r border-[#1F2737] transition-[width] duration-250 ease-in-out will-change-[width] z-30 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] overflow-hidden ${isCollapsed ? 'w-[68px]' : 'w-64'
           }`}
       >
         {renderSidebarBody(false, isCollapsed)}

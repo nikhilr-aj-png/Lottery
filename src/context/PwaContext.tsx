@@ -32,25 +32,61 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
 
   useEffect(() => {
-    // 1. Check if already running in standalone / PWA mode
-    const nav = window.navigator as unknown as { standalone?: boolean };
-    const isStandalone = 
-      window.matchMedia('(display-mode: standalone)').matches ||
-      nav.standalone === true ||
-      document.referrer.includes('android-app://');
+    const nav = window.navigator as unknown as {
+      standalone?: boolean;
+      getInstalledRelatedApps?: () => Promise<Array<{ platform?: string }>>;
+    };
+    const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
 
+    const checkStandalone = () =>
+      Boolean(
+        standaloneQuery?.matches ||
+          nav.standalone === true ||
+          document.referrer.includes('android-app://')
+      );
+
+    // 1. Check standalone mode or previously persisted PWA installation
+    const persistedInstalled = (() => {
+      try {
+        return localStorage.getItem('earnflow_pwa_installed') === '1';
+      } catch {
+        return false;
+      }
+    })();
+
+    const isStandalone = checkStandalone();
     if (isStandalone) {
+      setIsInstalled(true);
+      try {
+        localStorage.setItem('earnflow_pwa_installed', '1');
+      } catch {}
+    } else if (persistedInstalled) {
       setIsInstalled(true);
     }
 
-    // 2. Check if iOS device
+    // 2. Check if iOS device (Safari supports manual Add to Home Screen when not installed)
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isIosDevice = /iphone|ipad|ipod/.test(userAgent);
     setIsIOS(isIosDevice);
 
-    // If iOS and not in standalone, user can still install manually via Safari share menu
-    if (isIosDevice && !isStandalone) {
+    if (isIosDevice && !isStandalone && !persistedInstalled) {
       setIsInstallable(true);
+    }
+
+    // Check Chromium installed related apps API when available
+    if (typeof nav.getInstalledRelatedApps === 'function') {
+      nav
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            setIsInstalled(true);
+            setIsInstallable(false);
+            try {
+              localStorage.setItem('earnflow_pwa_installed', '1');
+            } catch {}
+          }
+        })
+        .catch(() => {});
     }
 
     // 3. Check dismissal preference from localStorage
@@ -69,7 +105,6 @@ export function PwaProvider({ children }: { children: ReactNode }) {
           .register('/sw.js')
           .then((registration) => {
             console.log('[PWA] Service Worker registered with scope:', registration.scope);
-            // Check for updates periodically
             registration.onupdatefound = () => {
               const installingWorker = registration.installing;
               if (installingWorker) {
@@ -88,10 +123,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     }
 
     // 5. Listen for beforeinstallprompt event (Chrome, Edge, Android)
+    // Note: Firing beforeinstallprompt means the PWA is NOT currently installed in Chromium.
     const handleBeforeInstallPrompt = (e: Event) => {
-      // Prevent automatic mini-infobar on mobile Chrome
       e.preventDefault();
       console.log('[PWA] beforeinstallprompt event captured');
+      try {
+        localStorage.removeItem('earnflow_pwa_installed');
+      } catch {}
+      setIsInstalled(false);
       setDeferredPrompt(e as BeforeInstallPromptEvent);
       setIsInstallable(true);
     };
@@ -101,18 +140,34 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     // 6. Listen for appinstalled event
     const handleAppInstalled = () => {
       console.log('[PWA] App was successfully installed');
+      try {
+        localStorage.setItem('earnflow_pwa_installed', '1');
+        localStorage.removeItem('earnflow_pwa_banner_dismissed');
+      } catch {}
       setIsInstalled(true);
       setIsInstallable(false);
       setDeferredPrompt(null);
       setShowInstallModal(false);
-      localStorage.removeItem('earnflow_pwa_banner_dismissed');
     };
 
     window.addEventListener('appinstalled', handleAppInstalled);
 
+    // 7. Watch display-mode standalone changes live
+    const handleDisplayModeChange = (ev: MediaQueryListEvent) => {
+      if (ev.matches) {
+        setIsInstalled(true);
+        setIsInstallable(false);
+        try {
+          localStorage.setItem('earnflow_pwa_installed', '1');
+        } catch {}
+      }
+    };
+    standaloneQuery?.addEventListener?.('change', handleDisplayModeChange);
+
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      standaloneQuery?.removeEventListener?.('change', handleDisplayModeChange);
     };
   }, []);
 
@@ -123,6 +178,9 @@ export function PwaProvider({ children }: { children: ReactNode }) {
         const choiceResult = await deferredPrompt.userChoice;
         console.log('[PWA] User choice:', choiceResult.outcome);
         if (choiceResult.outcome === 'accepted') {
+          try {
+            localStorage.setItem('earnflow_pwa_installed', '1');
+          } catch {}
           setIsInstalled(true);
           setIsInstallable(false);
         }
@@ -130,8 +188,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         console.error('[PWA] Error triggering install prompt:', err);
       }
-    } else {
-      // If deferredPrompt is not available (e.g. iOS Safari, or Chrome menu manual install)
+    } else if (!isInstalled) {
       setShowInstallModal(true);
     }
   };
