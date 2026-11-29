@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLottery } from '../context/LotteryContext';
 import {
   OTP_COOLDOWN_SECONDS,
@@ -12,28 +12,30 @@ import {
   Mail, 
   Lock, 
   LogIn, 
-  UserPlus, 
-  ShieldCheck, 
-  Sparkles,
-  ArrowRight,
   AlertCircle,
   AtSign,
   CheckCircle2,
   Loader2,
   KeyRound,
   RotateCcw,
+  ArrowRight,
   Eye,
   EyeOff
 } from 'lucide-react';
 
 export default function AuthModal() {
-  const { 
-    isAuthModalOpen, 
-    setIsAuthModalOpen, 
-    authMode, 
-    setAuthMode, 
-    loginWithEmail, 
-    signupWithEmail, 
+  const ctx = useLottery();
+  if (!ctx.isAuthModalOpen) return null;
+  return <AuthModalContent />;
+}
+
+function AuthModalContent() {
+  const {
+    setIsAuthModalOpen,
+    authMode,
+    setAuthMode,
+    loginWithEmail,
+    signupWithEmail,
     checkUsernameAvailability,
     verifyEmailOtp,
     resendSignupOtp,
@@ -43,92 +45,120 @@ export default function AuthModal() {
     showToast
   } = useLottery();
 
-  // Form states
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [username, setUsername] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [honeypot, setHoneypot] = useState('');
+  // Shared non-credential modal UI state
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const debounceTimer = useRef<any>(null);
+  const otpInFlightRef = useRef(false);
 
-  // Sign up multi-step state: 1 = Form, 2 = Email OTP Verification
-  const [signupStep, setSignupStep] = useState(1);
-  const [countdown, setCountdown] = useState(60);
-  const [canResend, setCanResend] = useState(false);
+  // 1. Isolated Sign-In (Login) state
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
 
-  // Forgot Password multi-step state: 1 = Email, 2 = OTP + New Password
-  const [forgotStep, setForgotStep] = useState(1);
+  // 2. Isolated Create Account (Signup) & Signup OTP state
+  const [signupUsername, setSignupUsername] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [showSignupPassword, setShowSignupPassword] = useState(false);
+  const [signupHoneypot, setSignupHoneypot] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
+  const [usernameMsg, setUsernameMsg] = useState('');
+  const [signupStep, setSignupStep] = useState<1 | 2>(1);
+  const [signupOtpCode, setSignupOtpCode] = useState('');
+  const [countdown, setCountdown] = useState(() => getRemainingOtpCooldown('signup', ''));
+  const canResend = countdown <= 0;
+
+  // 3. Isolated Forgot Password / Recovery state
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1);
+  const [forgotOtpCode, setForgotOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
-  const [forgotCountdown, setForgotCountdown] = useState(60);
-  const [forgotCanResend, setForgotCanResend] = useState(false);
+  const [forgotCountdown, setForgotCountdown] = useState(() => getRemainingOtpCooldown('recovery', ''));
+  const forgotCanResend = forgotCountdown <= 0;
 
-  // Username validation state
-  // status: 'idle' | 'checking' | 'valid' | 'invalid'
-  const [usernameStatus, setUsernameStatus] = useState('idle');
-  const [usernameMsg, setUsernameMsg] = useState('');
+  const resetLoginForm = useCallback(() => {
+    setLoginEmail('');
+    setLoginPassword('');
+    setShowLoginPassword(false);
+  }, []);
 
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const debounceTimer = useRef<any>(null);
-  const otpInFlightRef = useRef<boolean>(false);
-
-  // Reset when modal opens or closes & sync persisted 60s OTP cooldown timers
-  useEffect(() => {
-    if (!isAuthModalOpen) {
-      setErrorMsg('');
-      setSignupStep(1);
-      setForgotStep(1);
-      setOtpCode('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setUsernameStatus('idle');
-      setUsernameMsg('');
-      otpInFlightRef.current = false;
-      return;
+  const resetSignupForm = useCallback(() => {
+    if (debounceTimer.current) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
     }
+    setSignupUsername('');
+    setSignupEmail('');
+    setSignupPassword('');
+    setShowSignupPassword(false);
+    setSignupHoneypot('');
+    setUsernameStatus('idle');
+    setUsernameMsg('');
+    setSignupStep(1);
+    setSignupOtpCode('');
+  }, []);
 
-    const signupRem = getRemainingOtpCooldown('signup', email);
-    setCountdown(signupRem);
-    setCanResend(signupRem <= 0);
+  const resetRecoveryForm = useCallback(() => {
+    setForgotEmail('');
+    setForgotStep(1);
+    setForgotOtpCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowNewPassword(false);
+  }, []);
 
-    const forgotRem = getRemainingOtpCooldown('recovery', email);
-    setForgotCountdown(forgotRem);
-    setForgotCanResend(forgotRem <= 0);
-  }, [isAuthModalOpen]);
+  const resetAllAuthForms = useCallback(() => {
+    resetLoginForm();
+    resetSignupForm();
+    resetRecoveryForm();
+    setErrorMsg('');
+    setLoading(false);
+    otpInFlightRef.current = false;
+  }, [resetLoginForm, resetSignupForm, resetRecoveryForm]);
+
+  const handleCloseModal = useCallback(() => {
+    resetAllAuthForms();
+    setIsAuthModalOpen(false);
+  }, [resetAllAuthForms, setIsAuthModalOpen]);
+
+  const switchAuthMode = useCallback((nextMode: 'login' | 'signup' | 'forgot') => {
+    resetAllAuthForms();
+    setAuthMode(nextMode);
+  }, [resetAllAuthForms, setAuthMode]);
+
+  // Close & wipe temporary auth state on Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleCloseModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleCloseModal]);
 
   // Resend OTP countdown timer for signup
   useEffect(() => {
-    let timer;
-    if (signupStep === 2 && countdown > 0) {
-      timer = setInterval(() => setCountdown(prev => prev - 1), 1000);
-      setCanResend(false);
-    } else if (countdown === 0) {
-      setCanResend(true);
-    }
+    if (signupStep !== 2 || countdown <= 0) return;
+    const timer = setInterval(() => setCountdown((prev) => Math.max(0, prev - 1)), 1000);
     return () => clearInterval(timer);
   }, [signupStep, countdown]);
 
   // Resend OTP countdown timer for forgot password
   useEffect(() => {
-    let timer;
-    if (authMode === 'forgot' && forgotStep === 2 && forgotCountdown > 0) {
-      timer = setInterval(() => setForgotCountdown(prev => prev - 1), 1000);
-      setForgotCanResend(false);
-    } else if (forgotCountdown === 0) {
-      setForgotCanResend(true);
-    }
+    if (authMode !== 'forgot' || forgotStep !== 2 || forgotCountdown <= 0) return;
+    const timer = setInterval(() => setForgotCountdown((prev) => Math.max(0, prev - 1)), 1000);
     return () => clearInterval(timer);
   }, [authMode, forgotStep, forgotCountdown]);
 
-  if (!isAuthModalOpen) return null;
-
   // Live validation for Username (Alphabet, number, _, @ only)
-  const handleUsernameChange = (e) => {
+  const handleUsernameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
-    setUsername(val);
+    setSignupUsername(val);
     setErrorMsg('');
 
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
@@ -139,7 +169,6 @@ export default function AuthModal() {
       return;
     }
 
-    // Strict character validation: letters, numbers, underscore, and @ only
     const validCharsRegex = /^[a-zA-Z0-9_@]+$/;
     if (!validCharsRegex.test(val)) {
       setUsernameStatus('invalid');
@@ -159,7 +188,6 @@ export default function AuthModal() {
       return;
     }
 
-    // Debounced check with Supabase
     setUsernameStatus('checking');
     setUsernameMsg('Checking availability...');
 
@@ -175,36 +203,40 @@ export default function AuthModal() {
     }, 350);
   };
 
-  // Handle Login submission
-  const handleLoginSubmit = async (e) => {
+  // Handle Login submission: keep loginEmail on failure, clear loginPassword immediately
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setErrorMsg('');
-    if (!email || !password) {
+
+    const trimmedEmail = loginEmail.trim();
+    if (!trimmedEmail || !loginPassword) {
       setErrorMsg('Please enter both email and password.');
       return;
     }
 
     setLoading(true);
     try {
-      const res = await loginWithEmail(email, password);
+      const res = await loginWithEmail(trimmedEmail, loginPassword);
       if (res.error) throw res.error;
       showToast('Welcome back! Successfully logged in.', 'success');
-      setIsAuthModalOpen(false);
-    } catch (err) {
-      setErrorMsg(err.message || 'Invalid email or password.');
+      handleCloseModal();
+    } catch (err: any) {
+      setLoginPassword('');
+      setShowLoginPassword(false);
+      setErrorMsg(err?.message || 'Invalid email or password.');
     } finally {
       setLoading(false);
     }
   };
 
-  // Handle Signup Step 1: Validate & Send Email OTP
-  const handleSignupStep1 = async (e) => {
+  // Handle Signup Step 1: Send 6-Digit Email OTP
+  const handleSignupStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (otpInFlightRef.current || loading) return;
     setErrorMsg('');
 
-    // 1. Invisible Honeypot Defense: Silent discard if automated bot filled hidden trap
-    if (honeypot) {
+    if (signupHoneypot) {
       console.warn('Bot submission blocked via honeypot');
       setLoading(true);
       setTimeout(() => {
@@ -219,24 +251,21 @@ export default function AuthModal() {
       return;
     }
 
-    // 2. Strict RFC email regex & domain validation to block synthetic / @earnflow.in / unroutable domains
-    const emailValidation = validateOtpRecipientEmail(email);
+    const emailValidation = validateOtpRecipientEmail(signupEmail);
     if (!emailValidation.valid) {
       setErrorMsg(emailValidation.error || 'Please enter a valid email address.');
       return;
     }
     const cleanEmail = emailValidation.cleanEmail;
 
-    // 3. Persistent 60s Rate Limiting (Syncs across modal closes & reloads)
     const remainingWait = getRemainingOtpCooldown('signup', cleanEmail);
     if (remainingWait > 0) {
       setCountdown(remainingWait);
-      setCanResend(false);
       setErrorMsg(`Please wait ${remainingWait} seconds before requesting another verification code.`);
       return;
     }
 
-    if (password.length < 8) {
+    if (signupPassword.length < 8) {
       setErrorMsg('Password must be at least 8 characters long.');
       return;
     }
@@ -244,18 +273,16 @@ export default function AuthModal() {
     otpInFlightRef.current = true;
     setLoading(true);
     try {
-      const res: any = await signupWithEmail(cleanEmail, password, username);
+      const res: any = await signupWithEmail(cleanEmail, signupPassword, signupUsername);
       if (res.error) {
         const retrySecs = Number(res.retryAfterSeconds || 0);
         if (retrySecs > 0) {
           setOtpCooldown('signup', retrySecs, cleanEmail);
           setCountdown(retrySecs);
-          setCanResend(false);
         }
         throw res.error;
       }
 
-      // Check if user is already registered (Supabase prevents enumeration by returning empty identities)
       if (res.data?.user?.identities && res.data.user.identities.length === 0) {
         setErrorMsg('This email is already registered. Please click "Sign In" or "Continue with Google".');
         return;
@@ -263,9 +290,9 @@ export default function AuthModal() {
 
       const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
       setOtpCooldown('signup', nextCooldown, cleanEmail);
+      setSignupOtpCode('');
       setSignupStep(2);
       setCountdown(nextCooldown);
-      setCanResend(false);
       showToast(`Verification code sent to ${cleanEmail}`, 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to initialize account.');
@@ -276,11 +303,12 @@ export default function AuthModal() {
   };
 
   // Handle Signup Step 2: Verify OTP
-  const handleVerifyOtp = async (e) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setErrorMsg('');
 
-    const token = otpCode.trim();
+    const token = signupOtpCode.trim();
     if (!token || token.length < 6) {
       setErrorMsg('Please enter the full 6-digit verification code.');
       return;
@@ -288,12 +316,13 @@ export default function AuthModal() {
 
     setLoading(true);
     try {
-      const res = await verifyEmailOtp(normalizeAuthEmail(email), token, username, password);
+      const res = await verifyEmailOtp(normalizeAuthEmail(signupEmail), token, signupUsername, signupPassword);
       if (res.error) throw res.error;
 
       showToast('Account successfully created & verified! Welcome to EarnFlow.', 'success');
-      setIsAuthModalOpen(false);
+      handleCloseModal();
     } catch (err: any) {
+      setSignupOtpCode('');
       setErrorMsg(err?.message || 'Invalid or expired verification code. Please try again.');
     } finally {
       setLoading(false);
@@ -305,7 +334,7 @@ export default function AuthModal() {
     if (!canResend || otpInFlightRef.current || loading) return;
     setErrorMsg('');
 
-    const emailValidation = validateOtpRecipientEmail(email);
+    const emailValidation = validateOtpRecipientEmail(signupEmail);
     if (!emailValidation.valid) {
       setErrorMsg(emailValidation.error || 'Please enter a valid email address.');
       return;
@@ -315,7 +344,6 @@ export default function AuthModal() {
     const remainingWait = getRemainingOtpCooldown('resend_signup', cleanEmail);
     if (remainingWait > 0) {
       setCountdown(remainingWait);
-      setCanResend(false);
       setErrorMsg(`Please wait ${remainingWait} seconds before requesting another verification code.`);
       return;
     }
@@ -329,14 +357,12 @@ export default function AuthModal() {
         if (retrySecs > 0) {
           setOtpCooldown('resend_signup', retrySecs, cleanEmail);
           setCountdown(retrySecs);
-          setCanResend(false);
         }
         throw res.error;
       }
       const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
       setOtpCooldown('resend_signup', nextCooldown, cleanEmail);
       setCountdown(nextCooldown);
-      setCanResend(false);
       showToast('New 6-digit verification code sent!', 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to resend code. Please wait a moment.');
@@ -347,12 +373,12 @@ export default function AuthModal() {
   };
 
   // Handle Forgot Password Step 1: Send 6-digit OTP code to registered email
-  const handleForgotStep1 = async (e) => {
+  const handleForgotStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (otpInFlightRef.current || loading) return;
     setErrorMsg('');
 
-    const emailValidation = validateOtpRecipientEmail(email);
+    const emailValidation = validateOtpRecipientEmail(forgotEmail);
     if (!emailValidation.valid) {
       setErrorMsg(emailValidation.error || 'Please enter your registered email address.');
       return;
@@ -362,7 +388,6 @@ export default function AuthModal() {
     const remainingWait = getRemainingOtpCooldown('recovery', cleanEmail);
     if (remainingWait > 0) {
       setForgotCountdown(remainingWait);
-      setForgotCanResend(false);
       setErrorMsg(`Please wait ${remainingWait} seconds before requesting another password reset code.`);
       return;
     }
@@ -376,15 +401,16 @@ export default function AuthModal() {
         if (retrySecs > 0) {
           setOtpCooldown('recovery', retrySecs, cleanEmail);
           setForgotCountdown(retrySecs);
-          setForgotCanResend(false);
         }
         throw res.error || new Error('Failed to send password reset code.');
       }
       const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
       setOtpCooldown('recovery', nextCooldown, cleanEmail);
+      setForgotOtpCode('');
+      setNewPassword('');
+      setConfirmPassword('');
       setForgotStep(2);
       setForgotCountdown(nextCooldown);
-      setForgotCanResend(false);
       showToast(`Password reset 6-digit OTP code sent to ${cleanEmail}!`, 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to send password reset code.');
@@ -395,10 +421,12 @@ export default function AuthModal() {
   };
 
   // Handle Forgot Password Step 2: Verify OTP and Set New Password
-  const handleForgotStep2 = async (e) => {
+  const handleForgotStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setErrorMsg('');
-    if (!otpCode || otpCode.trim().length < 6) {
+
+    if (!forgotOtpCode || forgotOtpCode.trim().length < 6) {
       setErrorMsg('Please enter the 6-digit verification code.');
       return;
     }
@@ -413,13 +441,16 @@ export default function AuthModal() {
 
     setLoading(true);
     try {
-      const res = await verifyPasswordResetOtp(normalizeAuthEmail(email), otpCode.trim(), newPassword);
+      const res = await verifyPasswordResetOtp(normalizeAuthEmail(forgotEmail), forgotOtpCode.trim(), newPassword);
       if (res.error || !res.success) throw res.error;
       showToast('Password successfully reset! Welcome back.', 'success');
-      setIsAuthModalOpen(false);
+      handleCloseModal();
       setAuthMode('login');
-      setForgotStep(1);
     } catch (err: any) {
+      setForgotOtpCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowNewPassword(false);
       setErrorMsg(err?.message || 'Invalid or expired OTP code. Please try again.');
     } finally {
       setLoading(false);
@@ -430,7 +461,7 @@ export default function AuthModal() {
     if (!forgotCanResend || otpInFlightRef.current || loading) return;
     setErrorMsg('');
 
-    const emailValidation = validateOtpRecipientEmail(email);
+    const emailValidation = validateOtpRecipientEmail(forgotEmail);
     if (!emailValidation.valid) {
       setErrorMsg(emailValidation.error || 'Please enter a valid email address.');
       return;
@@ -440,7 +471,6 @@ export default function AuthModal() {
     const remainingWait = getRemainingOtpCooldown('recovery', cleanEmail);
     if (remainingWait > 0) {
       setForgotCountdown(remainingWait);
-      setForgotCanResend(false);
       setErrorMsg(`Please wait ${remainingWait} seconds before requesting another password reset code.`);
       return;
     }
@@ -454,14 +484,12 @@ export default function AuthModal() {
         if (retrySecs > 0) {
           setOtpCooldown('recovery', retrySecs, cleanEmail);
           setForgotCountdown(retrySecs);
-          setForgotCanResend(false);
         }
         throw res.error || new Error('Failed to resend code.');
       }
       const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
       setOtpCooldown('recovery', nextCooldown, cleanEmail);
       setForgotCountdown(nextCooldown);
-      setForgotCanResend(false);
       showToast('New 6-digit verification code sent!', 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to resend code.');
@@ -476,15 +504,22 @@ export default function AuthModal() {
     try {
       setLoading(true);
       await loginWithGoogle();
-    } catch (err) {
-      setErrorMsg(err.message || 'Google sign in failed');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Google sign in failed');
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 xs:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div 
+    <div
+      data-testid="auth-modal-backdrop"
+      onClick={handleCloseModal}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 xs:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        data-testid="auth-modal-dialog"
         className="w-full max-w-[550px] bg-[#0f131c] border border-[rgba(245,196,81,0.3)] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 no-scrollbar flex flex-col max-h-[94vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
@@ -512,18 +547,23 @@ export default function AuthModal() {
             </div>
           </div>
           <button
-            onClick={() => setIsAuthModalOpen(false)}
+            type="button"
+            data-testid="auth-modal-close-btn"
+            aria-label="Close authentication modal"
+            onClick={handleCloseModal}
             className="w-7 h-7 rounded-lg bg-[#191f2c] hover:bg-[#252d3d] text-[#8b92a2] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Tab switchers (only visible on step 1 and not in forgot mode) */}
-        {signupStep === 1 && authMode !== 'forgot' && (
+        {/* Tab switchers (visible across Sign In & Create Account, including Step 2 OTP to prevent flow lock-in) */}
+        {authMode !== 'forgot' && (
           <div className="grid grid-cols-2 p-1 bg-[#0b0e14] mx-3.5 xs:mx-6 mt-3 rounded-xl border border-[#1e232f]">
             <button
-              onClick={() => { setAuthMode('login'); setErrorMsg(''); }}
+              type="button"
+              data-testid="auth-tab-login"
+              onClick={() => switchAuthMode('login')}
               className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 authMode === 'login'
                   ? 'bg-gradient-to-r from-[#ffd700] to-[#f5c451] text-[#0b0e14] shadow-sm'
@@ -533,7 +573,9 @@ export default function AuthModal() {
               Sign In
             </button>
             <button
-              onClick={() => { setAuthMode('signup'); setErrorMsg(''); }}
+              type="button"
+              data-testid="auth-tab-signup"
+              onClick={() => switchAuthMode('signup')}
               className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 authMode === 'signup'
                   ? 'bg-gradient-to-r from-[#ffd700] to-[#f5c451] text-[#0b0e14] shadow-sm'
@@ -545,11 +587,15 @@ export default function AuthModal() {
           </div>
         )}
 
-        {/* Modal Form Body - Fixed min-height to maintain identical box size */}
-        <div className="p-6 pt-3 space-y-3 no-scrollbar min-h-[350px] flex flex-col justify-between">
+        {/* Modal Form Body */}
+        <div className="p-5 xs:p-6 pt-3 space-y-3 no-scrollbar min-h-[350px] flex flex-col justify-between">
           
           {errorMsg && (
-            <div className="p-2.5 rounded-xl bg-red-950/40 border border-red-500/40 text-red-300 text-xs flex items-center gap-2">
+            <div
+              role="alert"
+              data-testid="auth-error-banner"
+              className="p-2.5 rounded-xl bg-red-950/40 border border-red-500/40 text-red-300 text-xs flex items-center gap-2"
+            >
               <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
               <span>{errorMsg}</span>
             </div>
@@ -560,8 +606,8 @@ export default function AuthModal() {
           {/* ============================================================== */}
           {authMode === 'login' && (
             <div className="space-y-3 flex-1 flex flex-col justify-between">
-              {/* Google Sign In */}
               <button
+                type="button"
                 onClick={handleGoogleLogin}
                 disabled={loading}
                 className="w-full py-2.5 px-4 rounded-xl bg-[#171c28] hover:bg-[#1e2536] border border-[#2d374d] text-white text-xs font-bold flex items-center justify-center gap-3 transition-all shadow-sm cursor-pointer disabled:opacity-50"
@@ -583,18 +629,27 @@ export default function AuthModal() {
                 <div className="flex-1 h-px bg-[#1e232f]" />
               </div>
 
-              {/* Login Form */}
-              <form onSubmit={handleLoginSubmit} className="space-y-3">
+              <form
+                key="login-form"
+                id="auth-login-form"
+                name="login"
+                onSubmit={handleLoginSubmit}
+                className="space-y-3"
+              >
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
+                  <label htmlFor="auth-login-email" className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
                     Email Address
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
+                      id="auth-login-email"
+                      name="username"
                       type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="username"
+                      data-testid="auth-login-email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
                       placeholder="name@example.com"
                       className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-3 py-2 text-xs text-white outline-none transition-colors"
                       required
@@ -603,15 +658,19 @@ export default function AuthModal() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
+                  <label htmlFor="auth-login-password" className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
                     Password
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
-                      type={showPassword ? "text" : "password"}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      id="auth-login-password"
+                      name="password"
+                      type={showLoginPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      data-testid="auth-login-password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••••"
                       minLength={8}
                       className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-10 py-2 text-xs text-white outline-none transition-colors"
@@ -619,24 +678,22 @@ export default function AuthModal() {
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
+                      data-testid="auth-login-toggle-password"
+                      aria-label={showLoginPassword ? 'Hide login password' : 'Show login password'}
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-[#ffd700] transition-colors cursor-pointer"
                       tabIndex={-1}
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                {/* Forgot Password Link */}
                 <div className="flex items-center justify-end">
                   <button
                     type="button"
-                    onClick={() => {
-                      setAuthMode('forgot');
-                      setForgotStep(1);
-                      setErrorMsg('');
-                    }}
+                    data-testid="auth-forgot-link"
+                    onClick={() => switchAuthMode('forgot')}
                     className="text-[11px] text-[#ffd700] hover:underline cursor-pointer font-medium"
                   >
                     Forgot Password?
@@ -645,6 +702,7 @@ export default function AuthModal() {
 
                 <button
                   type="submit"
+                  data-testid="auth-login-submit"
                   disabled={loading}
                   className="w-full mt-2 py-2.5 rounded-xl btn-gold text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-md"
                 >
@@ -667,22 +725,31 @@ export default function AuthModal() {
           {authMode === 'forgot' && (
             <div className="space-y-4 flex-1 flex flex-col justify-between">
               {forgotStep === 1 ? (
-                /* Step 1: Enter Registered Email */
-                <form onSubmit={handleForgotStep1} className="space-y-4">
+                <form
+                  key="forgot-step1-form"
+                  id="auth-forgot-email-form"
+                  name="forgot-password"
+                  onSubmit={handleForgotStep1}
+                  className="space-y-4"
+                >
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200/90 leading-relaxed">
                     Enter the email registered with your account. A 6-digit OTP verification code will be sent to your inbox to reset your password.
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
+                    <label htmlFor="auth-forgot-email" className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
                       Registered Email Address
                     </label>
                     <div className="relative">
                       <Mail className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
+                        id="auth-forgot-email"
+                        name="recovery-email"
                         type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        autoComplete="email"
+                        data-testid="auth-forgot-email"
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
                         placeholder="name@example.com"
                         className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-3 py-2.5 text-xs text-white outline-none transition-colors"
                         required
@@ -693,6 +760,7 @@ export default function AuthModal() {
 
                   <button
                     type="submit"
+                    data-testid="auth-forgot-step1-submit"
                     disabled={loading}
                     className="btn-gold w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-md"
                   >
@@ -709,10 +777,8 @@ export default function AuthModal() {
                   <div className="text-center pt-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuthMode('login');
-                        setErrorMsg('');
-                      }}
+                      data-testid="auth-forgot-back-to-login"
+                      onClick={() => switchAuthMode('login')}
                       className="text-xs text-[#8b92a2] hover:text-[#ffd700] cursor-pointer transition-colors"
                     >
                       ← Back to Sign In
@@ -720,16 +786,22 @@ export default function AuthModal() {
                   </div>
                 </form>
               ) : (
-                /* Step 2: OTP Verification & New Password */
-                <form onSubmit={handleForgotStep2} className="space-y-3.5">
+                <form
+                  key="forgot-step2-form"
+                  id="auth-forgot-reset-form"
+                  name="reset-password"
+                  onSubmit={handleForgotStep2}
+                  className="space-y-3.5"
+                >
                   <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-300 leading-relaxed">
-                    6-digit verification code sent to <strong>{email}</strong>. Enter the OTP code and your new password below.
+                    6-digit verification code sent to <strong>{forgotEmail}</strong>. Enter the OTP code and your new password below.
                   </div>
 
-                  {/* 6-Digit OTP */}
                   <div>
                     <div className="flex items-center justify-between text-[11px] font-semibold mb-1">
-                      <label className="text-[#8b92a2]">6-Digit Verification Code</label>
+                      <label htmlFor="auth-forgot-otp-code" className="text-[#8b92a2]">
+                        6-Digit Verification Code
+                      </label>
                       {forgotCanResend ? (
                         <button
                           type="button"
@@ -746,10 +818,15 @@ export default function AuthModal() {
                       )}
                     </div>
                     <input
+                      id="auth-forgot-otp-code"
+                      name="recovery-otp"
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      data-testid="auth-forgot-otp-input"
                       maxLength={6}
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      value={forgotOtpCode}
+                      onChange={(e) => setForgotOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="e.g. 583920"
                       className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl px-4 py-2.5 text-center font-mono-numbers font-bold text-lg tracking-widest text-[#ffd700] outline-none"
                       required
@@ -757,15 +834,18 @@ export default function AuthModal() {
                     />
                   </div>
 
-                  {/* New Password */}
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
+                    <label htmlFor="auth-forgot-new-password" className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
                       New Password (min 8 characters)
                     </label>
                     <div className="relative">
                       <Lock className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
-                        type={showNewPassword ? "text" : "password"}
+                        id="auth-forgot-new-password"
+                        name="new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        data-testid="auth-forgot-new-password"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="••••••••"
@@ -775,7 +855,9 @@ export default function AuthModal() {
                       />
                       <button
                         type="button"
-                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        data-testid="auth-forgot-toggle-password"
+                        aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                        onClick={() => setShowNewPassword((prev) => !prev)}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-[#ffd700] cursor-pointer"
                         tabIndex={-1}
                       >
@@ -784,15 +866,18 @@ export default function AuthModal() {
                     </div>
                   </div>
 
-                  {/* Confirm New Password */}
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
+                    <label htmlFor="auth-forgot-confirm-password" className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
                       Confirm New Password
                     </label>
                     <div className="relative">
                       <Lock className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
-                        type={showNewPassword ? "text" : "password"}
+                        id="auth-forgot-confirm-password"
+                        name="confirm-new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        data-testid="auth-forgot-confirm-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="••••••••"
@@ -805,6 +890,7 @@ export default function AuthModal() {
 
                   <button
                     type="submit"
+                    data-testid="auth-forgot-step2-submit"
                     disabled={loading}
                     className="btn-gold w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-md mt-2"
                   >
@@ -821,11 +907,8 @@ export default function AuthModal() {
                   <div className="text-center pt-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuthMode('login');
-                        setForgotStep(1);
-                        setErrorMsg('');
-                      }}
+                      data-testid="auth-forgot-step2-back-to-login"
+                      onClick={() => switchAuthMode('login')}
                       className="text-xs text-[#8b92a2] hover:text-[#ffd700] cursor-pointer transition-colors"
                     >
                       ← Back to Sign In
@@ -841,8 +924,8 @@ export default function AuthModal() {
           {/* ============================================================== */}
           {authMode === 'signup' && signupStep === 1 && (
             <div className="space-y-3 flex-1 flex flex-col justify-between">
-              {/* Google Sign Up */}
               <button
+                type="button"
                 onClick={handleGoogleLogin}
                 disabled={loading}
                 className="w-full py-2.5 px-4 rounded-xl bg-[#171c28] hover:bg-[#1e2536] border border-[#2d374d] text-white text-xs font-bold flex items-center justify-center gap-3 transition-all shadow-sm cursor-pointer disabled:opacity-50"
@@ -864,30 +947,38 @@ export default function AuthModal() {
                 <div className="flex-1 h-px bg-[#1e232f]" />
               </div>
 
-              <form onSubmit={handleSignupStep1} className="space-y-2.5">
-                {/* Invisible Bot Honeypot Input */}
+              <form
+                key="signup-step1-form"
+                id="auth-signup-form"
+                name="signup"
+                onSubmit={handleSignupStep1}
+                className="space-y-2.5"
+              >
                 <div style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', height: 0, width: 0, overflow: 'hidden' }} aria-hidden="true">
                   <input
                     type="text"
                     name="contact_verification_security"
-                    value={honeypot}
-                    onChange={(e) => setHoneypot(e.target.value)}
+                    value={signupHoneypot}
+                    onChange={(e) => setSignupHoneypot(e.target.value)}
                     tabIndex={-1}
                     autoComplete="off"
                   />
                 </div>
 
-                {/* 1. Full-width Long Email Address Input */}
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
+                  <label htmlFor="auth-signup-email" className="block text-[11px] font-semibold text-[#8b92a2] mb-1">
                     Email Address (For OTP Verification)
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
+                      id="auth-signup-email"
+                      name="email"
                       type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      data-testid="auth-signup-email"
+                      value={signupEmail}
+                      onChange={(e) => setSignupEmail(e.target.value)}
                       placeholder="name@example.com"
                       className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-3 py-2 text-xs text-white outline-none transition-colors"
                       required
@@ -895,12 +986,10 @@ export default function AuthModal() {
                   </div>
                 </div>
 
-                {/* 2. Side-by-Side: User ID on Left, Password (Min. 8) on Right */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* User ID Field with Live Uniqueness & Charset Verification */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-semibold text-[#8b92a2]">
+                      <label htmlFor="auth-signup-username" className="text-[11px] font-semibold text-[#8b92a2]">
                         User ID / Username
                       </label>
                       <span className="text-[10px] text-[#64748b]">
@@ -910,8 +999,12 @@ export default function AuthModal() {
                     <div className="relative">
                       <AtSign className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
+                        id="auth-signup-username"
+                        name="nickname"
                         type="text"
-                        value={username}
+                        autoComplete="nickname"
+                        data-testid="auth-signup-username"
+                        value={signupUsername}
                         onChange={handleUsernameChange}
                         placeholder="e.g. Satoshi_99"
                         maxLength={20}
@@ -925,7 +1018,6 @@ export default function AuthModal() {
                         required
                       />
 
-                      {/* Live status indicator */}
                       <div className="absolute right-3 top-1/2 -translate-y-1/2">
                         {usernameStatus === 'checking' && (
                           <Loader2 className="w-4 h-4 text-[#ffd700] animate-spin" />
@@ -939,7 +1031,6 @@ export default function AuthModal() {
                       </div>
                     </div>
 
-                    {/* Live Feedback Message */}
                     {usernameMsg && (
                       <div className={`mt-1 text-[10px] flex items-center gap-1 font-medium truncate ${
                         usernameStatus === 'valid' 
@@ -953,10 +1044,9 @@ export default function AuthModal() {
                     )}
                   </div>
 
-                  {/* Password Field (Min. 8 characters) */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-semibold text-[#8b92a2]">
+                      <label htmlFor="auth-signup-password" className="text-[11px] font-semibold text-[#8b92a2]">
                         Password
                       </label>
                       <span className="text-[10px] text-[#64748b]">
@@ -966,9 +1056,13 @@ export default function AuthModal() {
                     <div className="relative">
                       <Lock className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
-                        type={showPassword ? "text" : "password"}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        id="auth-signup-password"
+                        name="new-password"
+                        type={showSignupPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        data-testid="auth-signup-password"
+                        value={signupPassword}
+                        onChange={(e) => setSignupPassword(e.target.value)}
                         placeholder="••••••••"
                         minLength={8}
                         className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-10 py-2 text-xs text-white outline-none transition-colors"
@@ -976,11 +1070,13 @@ export default function AuthModal() {
                       />
                       <button
                         type="button"
-                        onClick={() => setShowPassword(!showPassword)}
+                        data-testid="auth-signup-toggle-password"
+                        aria-label={showSignupPassword ? 'Hide signup password' : 'Show signup password'}
+                        onClick={() => setShowSignupPassword((prev) => !prev)}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-[#ffd700] transition-colors cursor-pointer"
                         tabIndex={-1}
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showSignupPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                     <div className="mt-1 text-[10px] text-[#64748b]">
@@ -991,6 +1087,7 @@ export default function AuthModal() {
 
                 <button
                   type="submit"
+                  data-testid="auth-signup-submit"
                   disabled={loading || usernameStatus !== 'valid'}
                   className="w-full mt-1 py-2.5 rounded-xl btn-gold text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-md"
                 >
@@ -1011,7 +1108,13 @@ export default function AuthModal() {
           {/* TAB 2: SIGN UP - STEP 2 (Email OTP Verification)               */}
           {/* ============================================================== */}
           {authMode === 'signup' && signupStep === 2 && (
-            <form onSubmit={handleVerifyOtp} className="space-y-4 pt-1">
+            <form
+              key="signup-step2-otp-form"
+              id="auth-signup-otp-form"
+              name="signup-otp"
+              onSubmit={handleVerifyOtp}
+              className="space-y-4 pt-1"
+            >
               <div className="p-3.5 rounded-xl bg-[#141924] border border-[#232938] text-center space-y-1">
                 <div className="w-9 h-9 rounded-full bg-[rgba(5,213,170,0.15)] text-[#05d5aa] flex items-center justify-center mx-auto mb-1">
                   <KeyRound className="w-4 h-4" />
@@ -1020,22 +1123,27 @@ export default function AuthModal() {
                   6-Digit OTP Sent to Email
                 </div>
                 <div className="text-[11px] font-mono-numbers text-[#05d5aa]">
-                  {email}
+                  {signupEmail}
                 </div>
                 <p className="text-[10px] text-[#9b8f7c] pt-1">
-                  User ID: <strong className="text-white">@{username}</strong>
+                  User ID: <strong className="text-white">@{signupUsername}</strong>
                 </p>
               </div>
 
               <div>
-                <label className="block text-center text-xs font-semibold text-[#8b92a2] mb-2">
+                <label htmlFor="auth-signup-otp-code" className="block text-center text-xs font-semibold text-[#8b92a2] mb-2">
                   Enter 6-Digit Verification Code:
                 </label>
                 <input
+                  id="auth-signup-otp-code"
+                  name="otp"
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  data-testid="auth-signup-otp-input"
                   maxLength={6}
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  value={signupOtpCode}
+                  onChange={(e) => setSignupOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="123456"
                   autoFocus
                   className="w-full bg-[#0b0e14] border border-[rgba(245,196,81,0.4)] focus:border-[#ffd700] rounded-xl px-4 py-3 text-center text-white font-mono-numbers font-black text-2xl tracking-[8px] outline-none shadow-inner"
@@ -1045,7 +1153,8 @@ export default function AuthModal() {
 
               <button
                 type="submit"
-                disabled={loading || otpCode.length < 6}
+                data-testid="auth-signup-otp-submit"
+                disabled={loading || signupOtpCode.length < 6}
                 className="w-full py-2.5 rounded-xl btn-gold text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-md"
               >
                 {loading ? (
@@ -1058,11 +1167,15 @@ export default function AuthModal() {
                 )}
               </button>
 
-              {/* Resend and Change Email options */}
               <div className="flex items-center justify-between text-xs pt-2 border-t border-[#1e232f]">
                 <button
                   type="button"
-                  onClick={() => setSignupStep(1)}
+                  data-testid="auth-signup-edit-details"
+                  onClick={() => {
+                    setSignupStep(1);
+                    setSignupOtpCode('');
+                    setErrorMsg('');
+                  }}
                   className="text-[#9b8f7c] hover:text-white transition-colors cursor-pointer text-[11px]"
                 >
                   ← Edit Details
@@ -1070,6 +1183,7 @@ export default function AuthModal() {
 
                 <button
                   type="button"
+                  data-testid="auth-signup-resend-otp"
                   disabled={!canResend || loading}
                   onClick={handleResendOtp}
                   className={`flex items-center gap-1 font-semibold text-[11px] transition-colors ${
@@ -1083,9 +1197,19 @@ export default function AuthModal() {
             </form>
           )}
 
-          {/* Footer Notice */}
-          <div className="pt-2 text-center text-[11px] text-[#64748b]">
-            After registering, you can paste or connect your <span className="text-[#ffd700] font-bold">TRC-20 USDT</span> wallet in your profile to participate.
+          {/* Footer Notice & Explicit Cancel Action */}
+          <div className="pt-2 border-t border-[#1e232f]/60 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[#64748b]">
+            <div className="text-center sm:text-left leading-snug">
+              After registering, you can paste or connect your <span className="text-[#ffd700] font-bold">TRC-20 USDT</span> wallet in your profile to participate.
+            </div>
+            <button
+              type="button"
+              data-testid="auth-modal-cancel-btn"
+              onClick={handleCloseModal}
+              className="shrink-0 px-3 py-1 rounded-lg bg-[#141924] hover:bg-[#1e2536] border border-[#232938] text-[#9b8f7c] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
           </div>
 
         </div>
