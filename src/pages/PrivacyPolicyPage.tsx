@@ -88,17 +88,61 @@ export default function PrivacyPolicyPage({ onBackToHome, onNavigateToTab }: Pri
           </h2>
           <p>We collect the following categories of information when you interact with our Platform:</p>
           <ul className="list-disc pl-5 space-y-1.5 text-[#94A3B8]">
-            <li><strong className="text-white">Account Information:</strong> Selected username, email address, and authentication identifiers (such as Google OAuth user ID or Web3 public wallet address). We never request or store your private cryptographic keys.</li>
+            <li><strong className="text-white">Account Information:</strong> Selected username, email address, and authentication identifiers (such as Google OAuth user ID or email OTP verification state). We never request or store your private cryptographic keys or Google account password.</li>
+            <li><strong className="text-white">Google Sign-In Data (When Used):</strong> Google Profile ID, primary Email Address, Verified Email Status, and optional Display Name and Profile Picture URL provided by Google OAuth via Supabase Auth.</li>
             <li><strong className="text-white">Lottery &amp; Transaction Activity:</strong> Ticket purchases, chosen 4-digit numbers, draw participation timestamps, winning records, and USDT prize distribution entries recorded in our immutable ledger.</li>
-            <li><strong className="text-white">Financial &amp; Wallet Data:</strong> Public TRC-20 wallet deposit addresses, transaction hashes, withdrawal destinations, and confirmed ledger balances. We do not store or process credit card numbers or banking passwords.</li>
+            <li><strong className="text-white">Financial &amp; Wallet Data:</strong> Public TRC-20 wallet deposit addresses, payment order identifiers, transaction hashes, withdrawal destinations, and confirmed ledger balances. We do not store or process credit card numbers or banking passwords.</li>
             <li><strong className="text-white">Technical &amp; Device Information:</strong> Device category, browser family, operating system, display viewport size, and network connection metadata necessary to deliver responsive lottery graphics and detect automated scraping or bot interference.</li>
           </ul>
         </section>
 
-        {/* 3. How We Use Information */}
+        {/* 3. Google Sign-In, OAuth 2.0 Scopes & Limited Use */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
             <span className="text-emerald-400 font-mono-numbers">3.</span>
+            Google Sign-In, OAuth 2.0 Scopes &amp; Limited Use
+          </h2>
+          <p>
+            EarnFlow.in offers Google Sign-In via Supabase Auth so users can authenticate securely without creating a separate password. When you choose Sign in with Google, only basic OpenID profile and email authentication data are requested:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-[#94A3B8]">
+            <li><strong className="text-white">Google Profile ID &amp; Email Address:</strong> Used to establish your unique account identity and deliver essential security alerts or support communications.</li>
+            <li><strong className="text-white">Verified Email Status:</strong> Confirms that your Google email address is verified.</li>
+            <li><strong className="text-white">Display Name &amp; Profile Picture (where supplied):</strong> Used only as optional default profile context inside your account.</li>
+          </ul>
+          <p>
+            <strong className="text-white">Strictly Limited Scope:</strong> EarnFlow.in does <strong className="text-white">not</strong> request or access your Google Drive files, Gmail messages, contact lists, calendar events, browsing history, or Google account password.
+          </p>
+          <p>
+            EarnFlow.in&apos;s use of information received from Google APIs adheres to the{' '}
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-emerald-400 font-semibold hover:underline"
+            >
+              Google API Services User Data Policy
+            </a>
+            , including its Limited Use requirements. Google user data is used solely to authenticate your session and manage your EarnFlow.in account and is never sold or shared with third-party advertisers.
+          </p>
+          <p>
+            <strong className="text-white">Revoking Google Access:</strong> You may disconnect EarnFlow.in from your Google account at any time on your{' '}
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-emerald-400 font-semibold hover:underline"
+            >
+              Google Account Permissions page
+            </a>
+            .
+          </p>
+        </section>
+
+        {/* 4. How We Use Collected Information */}
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+            <span className="text-emerald-400 font-mono-numbers">4.</span>
             How We Use Collected Information
           </h2>
           <p>The information we collect is utilized strictly for legitimate operational purposes:</p>
@@ -108,14 +152,14 @@ export default function PrivacyPolicyPage({ onBackToHome, onNavigateToTab }: Pri
             <li>Executing cryptographic draw results and automatically distributing jackpot prize allocations.</li>
             <li>Processing TRC-20 deposit validations and 24-hour withdrawal requests.</li>
             <li>Detecting and mitigating multi-accounting, automated scalping bots, and malicious exploits.</li>
-            <li>Providing technical customer support and responding to player inquiries.</li>
+            <li>Providing technical customer support and responding to player inquiries sent via {supportEmail}.</li>
           </ul>
         </section>
 
-        {/* 4. Blockchain & Financial Ledger Transparency */}
+        {/* 5. Blockchain & Financial Ledger Transparency */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-            <span className="text-emerald-400 font-mono-numbers">4.</span>
+            <span className="text-emerald-400 font-mono-numbers">5.</span>
             Blockchain &amp; Financial Ledger Transparency
           </h2>
           <p>
@@ -126,24 +170,24 @@ export default function PrivacyPolicyPage({ onBackToHome, onNavigateToTab }: Pri
           </p>
         </section>
 
-        {/* 5. Data Security & Technical Safeguards */}
-        <section className="space-y-3">
-          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-            <span className="text-emerald-400 font-mono-numbers">5.</span>
-            Data Security &amp; Technical Safeguards
-          </h2>
-          <p>
-            We implement comprehensive technical and organizational safeguards to protect your personal data from unauthorized access, alteration, disclosure, or destruction. All data transmissions between your browser and our servers are encrypted via Transport Layer Security (TLS 1.3 / HTTPS).
-          </p>
-          <p>
-            Database access is protected by Row-Level Security (RLS) policies, ensuring that users can only access their own private transaction records and profile settings. Administrative access requires multi-factor cryptographic authentication.
-          </p>
-        </section>
-
-        {/* 6. Cookies & Local Storage Practices */}
+        {/* 6. Data Security & Technical Safeguards */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
             <span className="text-emerald-400 font-mono-numbers">6.</span>
+            Data Security &amp; Technical Safeguards
+          </h2>
+          <p>
+            We implement layered technical and organizational safeguards to protect your account data from unauthorized access, alteration, disclosure, or destruction. All data transmissions between your browser and our services are encrypted in transit via TLS / HTTPS.
+          </p>
+          <p>
+            On our Supabase cloud infrastructure, underlying database storage and automated backups use provider-managed AES-256 encryption at rest, while PostgreSQL Row-Level Security (RLS) policies enforce row-level isolation so users can access only their own private wallet, ticket, and profile records. Payment webhooks and backend edge calls use cryptographic signature/JWT verification.
+          </p>
+        </section>
+
+        {/* 7. Cookies & Local Storage Practices */}
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+            <span className="text-emerald-400 font-mono-numbers">7.</span>
             Cookies &amp; Local Storage Practices
           </h2>
           <p>
@@ -154,76 +198,94 @@ export default function PrivacyPolicyPage({ onBackToHome, onNavigateToTab }: Pri
           </p>
         </section>
 
-        {/* 7. Data Sharing & Third-Party Disclosure */}
-        <section className="space-y-3">
-          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-            <span className="text-emerald-400 font-mono-numbers">7.</span>
-            Data Sharing &amp; Third-Party Disclosure
-          </h2>
-          <p>
-            We do not sell, rent, or trade your personal information. Information is shared only with verified technical infrastructure providers strictly necessary to deliver the Platform&apos;s functionality:
-          </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-[#94A3B8]">
-            <li>Cloud hosting, content delivery network (CDN), and distributed denial-of-service (DDoS) mitigation partners.</li>
-            <li>Enterprise cloud database infrastructure (Supabase) protected by strict privacy agreements.</li>
-            <li>Identity authentication providers (such as Google OAuth) solely to verify your login credentials.</li>
-          </ul>
-        </section>
-
-        {/* 8. Data Retention Policies */}
+        {/* 8. Data Sharing, Payment Gateway & Legal Disclosure */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
             <span className="text-emerald-400 font-mono-numbers">8.</span>
-            Data Retention Policies
+            Data Sharing, Payment Gateway &amp; Legal Disclosure
           </h2>
           <p>
-            Active account data is retained for the lifespan of your account. Financial transaction records, lottery entries, and winning payouts are retained in our financial audit ledger for regulatory, accounting, and anti-fraud verification purposes.
-          </p>
-        </section>
-
-        {/* 9. User Privacy Rights */}
-        <section className="space-y-3">
-          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-            <span className="text-emerald-400 font-mono-numbers">9.</span>
-            User Privacy Rights
-          </h2>
-          <p>
-            Depending on your jurisdiction, you may have specific statutory privacy rights, including:
+            We do not sell, rent, or trade your personal information. Information is shared only with essential technical infrastructure providers and under legal compulsion where required:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-[#94A3B8]">
-            <li>The right to access the personal information we hold concerning your account.</li>
-            <li>The right to request rectification of inaccurate profile information.</li>
-            <li>The right to request account closure and deletion of non-essential personal identifiers.</li>
-            <li>The right to request an export of your ticket purchase history and balance logs.</li>
+            <li><strong className="text-white">NOWPayments (TRC-20 Deposit Gateway):</strong> When you initiate a USDT (TRC-20) deposit, our backend payment API transmits only payment-order parameters (requested deposit amount, currency <code className="text-emerald-300">usdttrc20</code>, generated order reference ID, and callback/redirect URLs) to NOWPayments to generate a non-custodial deposit address. Your email address and Google profile details are not sent to NOWPayments. We receive invoice identifiers, deposit address, expected payment amount, and signed IPN payment status notifications to verify and credit your wallet; NOWPayments processes payment-order metadata subject to its own payment-gateway compliance obligations.</li>
+            <li><strong className="text-white">Supabase Inc.:</strong> Managed PostgreSQL database, Edge Functions, and authentication infrastructure enforcing Row-Level Security (RLS) and provider-managed infrastructure encryption.</li>
+            <li><strong className="text-white">Google LLC:</strong> OAuth 2.0 identity authentication provider used only when you elect Google Sign-In.</li>
+            <li><strong className="text-white">Hosting, CDN &amp; Security Infrastructure:</strong> Content delivery and DDoS protection providers handling standard network request routing.</li>
+            <li><strong className="text-white">Legal Authorities:</strong> Account or transaction records may be disclosed when strictly required by applicable law, a valid court order, an enforceable subpoena, or statutory regulatory process.</li>
           </ul>
         </section>
 
-        {/* 10. Children's Privacy (Strictly 18+) */}
+        {/* 9. Data Retention & Deletion Policy */}
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+            <span className="text-emerald-400 font-mono-numbers">9.</span>
+            Data Retention &amp; Deletion Policy
+          </h2>
+          <p>
+            Active account data is retained for the lifespan of your account. Deletion is handled on a <strong className="text-white">request-based</strong> workflow rather than automated self-service purge: you may request account closure and removal of eligible personal profile identifiers by emailing{' '}
+            <a href={`mailto:${supportEmail}`} className="text-emerald-400 font-semibold hover:underline">
+              {supportEmail}
+            </a>
+            .
+          </p>
+          <p>
+            Following identity verification, administrative deletion removes eligible account profile identifiers, subject to mandatory exceptions: immutable TRON blockchain transaction hashes, financial deposit/withdrawal/payout ledger entries, and anti-fraud or compliance audit records are retained where required for accounting integrity, fraud prevention, and statutory obligations, and encrypted infrastructure backups cycle out according to provider retention schedules.
+          </p>
+        </section>
+
+        {/* 10. User Privacy Rights */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
             <span className="text-emerald-400 font-mono-numbers">10.</span>
-            Underage Gaming &amp; Minors (Strict 18+ Policy)
+            User Privacy Rights
           </h2>
           <p>
-            EarnFlow.in is exclusively intended for adults aged eighteen (18) or older. We do not knowingly collect or solicit personal information from children or minors. If we discover that an account has been registered by a minor, the account and all associated records will be deleted immediately.
+            Depending on your jurisdiction, you may exercise privacy rights regarding your personal information:
           </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-[#94A3B8]">
+            <li>The right to request information about personal data associated with your account.</li>
+            <li>The right to correct your username or linked TRC-20 wallet address directly in your Profile settings or via support.</li>
+            <li>The right to request account closure and administrative deletion of eligible personal identifiers by contacting <strong className="text-white">{supportEmail}</strong> (subject to financial ledger and legal retention requirements described above).</li>
+            <li>The right to revoke Google Sign-In permissions at any time through{' '}
+              <a
+                href="https://myaccount.google.com/permissions"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-400 hover:underline"
+              >
+                Google Account Permissions
+              </a>.
+            </li>
+          </ul>
         </section>
 
-        {/* 11. Policy Modifications & Amendments */}
+        {/* 11. Children's Privacy (Strictly 18+) */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
             <span className="text-emerald-400 font-mono-numbers">11.</span>
-            Policy Modifications &amp; Amendments
+            Underage Gaming &amp; Minors (Strict 18+ Policy)
           </h2>
           <p>
-            We may update this Privacy Policy from time to time to reflect operational, legal, or regulatory modifications. Any revisions will be published on this page with an updated &quot;Last Updated&quot; date. We encourage players to review this page periodically.
+            EarnFlow.in is exclusively intended for adults aged eighteen (18) or older. We do not knowingly collect or solicit personal information from children or minors. If we discover that an account has been registered by a minor, the account and eligible profile records will be terminated immediately.
           </p>
         </section>
 
-        {/* 12. Contact Governance Desk & Support */}
+        {/* 12. Policy Modifications & Amendments */}
         <section className="space-y-3">
           <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
             <span className="text-emerald-400 font-mono-numbers">12.</span>
+            Policy Modifications &amp; Amendments
+          </h2>
+          <p>
+            We may update this Privacy Policy from time to time to reflect operational, legal, or regulatory modifications. Any revisions will be published on this page with an updated effective notice. We encourage players to review this page periodically.
+          </p>
+        </section>
+
+        {/* 13. Contact Governance Desk & Support */}
+        <section className="space-y-3">
+          <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+            <span className="text-emerald-400 font-mono-numbers">13.</span>
             Contact Governance Desk &amp; Support
           </h2>
           <p>

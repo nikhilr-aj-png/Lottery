@@ -1,0 +1,20 @@
+{
+  "redirects": [
+    {
+      "source": "/terms-and-conditions.html",
+      "destination": "/terms-and-conditions",
+      "permanent": true
+    },
+    {
+      "source": "/privacy-policy.html",
+      "destination": "/privacy-policy",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!assets/|icons/|items/|download/|favicon|logo\\.png|apple-touch-icon\\.png|manifest\\.|robots\\.txt|sitemap\\.xml|sw\\.js|llms|404\\.html|CNAME).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

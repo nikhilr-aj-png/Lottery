@@ -2371,7 +2371,21 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     if (effectivePath === '/transactions' || effectivePath === '/transaction-history' || hash === 'transactions' || hash === 'transaction-history' || tabParam === 'transactions' || tabParam === 'transaction-history') return 'transactions';
     if (effectivePath === '/leaderboard' || hash === 'leaderboard' || tabParam === 'leaderboard') return 'leaderboard';
 
-    return 'lotteries';
+    if (
+      effectivePath === '' ||
+      effectivePath === '/' ||
+      effectivePath === '/index.html' ||
+      effectivePath === '/lotteries' ||
+      effectivePath === '/admin' ||
+      effectivePath.startsWith('/admin/') ||
+      effectivePath === '/lottery' ||
+      effectivePath === '/four-digit-lottery' ||
+      /^\/games?\/(?:four-digit-lottery|lottery|4-digit-lottery)(?:\/[^\/]+)?$/.test(effectivePath)
+    ) {
+      return 'lotteries';
+    }
+
+    return 'not-found';
   };
 
   const [activeTab, setActiveTabState] = useState(() => resolveTabFromUrl());
@@ -2439,8 +2453,11 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       targetPath = '/daily-bonus';
       pageTitle = 'Daily Bonus & Rewards · EarnFlow.in';
     } else if (tabName === 'leaderboard') {
-      targetPath = '/?tab=leaderboard';
+      targetPath = '/leaderboard';
       pageTitle = 'Leaderboard · EarnFlow.in';
+    } else if (tabName === 'not-found') {
+      targetPath = window.location.pathname || '/404';
+      pageTitle = '404 Page Not Found · EarnFlow.in';
     } else if (tabName === 'lotteries') {
       targetPath = '/';
       pageTitle = 'EarnFlow - Four Digit Lottery | Online USDT 4-Digit Lucky Draw';

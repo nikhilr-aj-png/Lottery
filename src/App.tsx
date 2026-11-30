@@ -243,12 +243,6 @@ function LotteryAppContent() {
       if (slug === 'four-digit-lottery' || slug === 'lottery' || slug === '4-digit-lottery') {
         return { gameSlug: 'four-digit-lottery', roomId: match[2] || null };
       }
-      // Any other game slug: clean redirect to /
-      if (typeof window !== 'undefined') {
-        try {
-          window.history.replaceState(null, '', '/');
-        } catch (e) { }
-      }
       return null;
     }
     if (cleanPath === '/lottery' || cleanPath === '/four-digit-lottery') {
@@ -265,7 +259,10 @@ function LotteryAppContent() {
 
   const [currentGameRoute, setCurrentGameRoute] = useState(() => {
     if (typeof window !== 'undefined') {
-      return parseGameRoute(window.location.pathname);
+      const search = new URLSearchParams(window.location.search || '');
+      const pParam = search.get('p')?.replace(/^\/+|\/+$/g, '');
+      const effectivePath = pParam ? '/' + pParam : window.location.pathname;
+      return parseGameRoute(effectivePath);
     }
     return null;
   });
@@ -293,7 +290,7 @@ function LotteryAppContent() {
     if (!document.fullscreenElement && typeof docEl?.requestFullscreen === 'function') {
       try {
         const p = docEl.requestFullscreen();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.catch === 'function') p.catch(() => { });
       } catch { }
     }
   };
@@ -303,7 +300,7 @@ function LotteryAppContent() {
     if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
       try {
         const p = document.exitFullscreen();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.catch === 'function') p.catch(() => { });
       } catch { }
     }
   };
@@ -351,7 +348,7 @@ function LotteryAppContent() {
     if (onTx) {
       setActiveTab('transactions', false);
       document.title = 'Transaction History · EarnFlow.in';
-    } else if (clean === '/leaderboard' || ( (clean === '' || clean === '/') && queryTab === 'leaderboard')) {
+    } else if (clean === '/leaderboard' || ((clean === '' || clean === '/') && queryTab === 'leaderboard')) {
       setActiveTab('leaderboard', false);
       document.title = 'Leaderboard · EarnFlow.in';
     } else if (clean === '' || clean === '/') {
@@ -523,10 +520,11 @@ function LotteryAppContent() {
         } catch (e) { }
       }
 
-      const gr = parseGameRoute(window.location.pathname);
+      const pParam = search.get('p')?.toLowerCase().replace(/^\/+|\/+$/g, '');
+      const rawCleanPath = (pParam ? '/' + pParam : window.location.pathname).toLowerCase().replace(/\/+$/, '');
+      const gr = parseGameRoute(rawCleanPath);
       setCurrentGameRoute(gr);
 
-      const pParam = search.get('p')?.toLowerCase().replace(/\/+$/, '');
       const onTx = isTransactionHistoryRoute(window.location.pathname) ||
         (pParam && isTransactionHistoryRoute('/' + pParam)) ||
         window.location.hash === '#transaction-history' ||
@@ -534,7 +532,7 @@ function LotteryAppContent() {
         search.get('tab') === 'transactions' ||
         search.get('tab') === 'transaction-history';
       setIsTransactionRoute(onTx);
-      const cleanPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+      const cleanPath = rawCleanPath;
       if (onTx) {
         setActiveTab('transactions', false);
         document.title = 'Transaction History · EarnFlow.in';
@@ -599,13 +597,18 @@ function LotteryAppContent() {
       } else if (cleanPath === '/vip-membership' || cleanPath === '/vip' || search.get('tab') === 'vip-membership' || search.get('tab') === 'vip') {
         setActiveTab('vip-membership', false);
         document.title = 'VIP Membership · EarnFlow.in';
-      } else if (!gr && (cleanPath === '/' || cleanPath === '' || cleanPath === '/profile' || cleanPath === '/wallet')) {
+      } else if (!gr && (cleanPath === '/' || cleanPath === '' || cleanPath === '/index.html' || cleanPath === '/lotteries' || cleanPath === '/profile' || cleanPath === '/wallet')) {
         const tab = search.get('tab') || (cleanPath === '/profile' ? 'profile' : cleanPath === '/wallet' ? 'wallet' : null);
         if (tab) {
           setActiveTab(tab, false);
         } else {
           setActiveTab('lotteries', false);
         }
+      } else if (gr || onAdmin) {
+        if (gr) setActiveTab('lotteries', false);
+      } else {
+        setActiveTab('not-found', false);
+        document.title = '404 Page Not Found · EarnFlow.in';
       }
     };
 
@@ -690,7 +693,7 @@ function LotteryAppContent() {
       if (typeof window !== 'undefined' && window.location.pathname !== '/') {
         try {
           window.history.replaceState(null, '', '/');
-        } catch {}
+        } catch { }
       }
     }
   }, [authLoading, user, activeTab, currentGameRoute, isTransactionRoute, pendingAuthRedirect, isAdminRoute]);
@@ -717,6 +720,86 @@ function LotteryAppContent() {
   // Dedicated game room route state (any /games/... or /lottery route renders the single-screen Game Room)
   const isAdminView = (profile?.role === 'super_admin' && !isViewingUserLobby) || isAdminRoute;
   const isInGameRoom = Boolean(currentGameRoute) && !isAdminView;
+
+  // Keep SEO title, meta description, and canonical link synced across SPA routes
+  useEffect(() => {
+    if (typeof document === 'undefined' || isAdminView) return;
+    const seoMap: Record<string, { title: string; desc: string; canonicalPath: string }> = {
+      'lotteries': {
+        title: 'EarnFlow - Four Digit Lottery | Online USDT 4-Digit Lucky Draw',
+        desc: 'EarnFlow.in is an online Four-Digit Lottery platform. Select your lucky 4-digit number (0000–9999) to participate in transparent draws with direct 24h USDT (TRC-20) payouts.',
+        canonicalPath: '/',
+      },
+      'how-it-works': {
+        title: 'How It Works · EarnFlow.in',
+        desc: 'Learn how to participate in EarnFlow.in Four-Digit Lottery draws, verify results, and receive 24-hour USDT TRC-20 payouts.',
+        canonicalPath: '/how-it-works',
+      },
+      'rules': {
+        title: 'Lottery Rules & Prize Distribution · EarnFlow.in',
+        desc: 'Official Four-Digit Lottery rules, entry criteria, and prize pool distribution rules on EarnFlow.in.',
+        canonicalPath: '/lottery-rules',
+      },
+      'faq': {
+        title: 'Frequently Asked Questions · EarnFlow.in',
+        desc: 'Answers to common questions about EarnFlow.in Four-Digit Lottery draws, USDT deposits, withdrawals, and account security.',
+        canonicalPath: '/faq',
+      },
+      'responsible-gaming': {
+        title: 'Responsible Gaming · EarnFlow.in',
+        desc: 'Responsible gaming guidelines and 18+ participation policy on EarnFlow.in.',
+        canonicalPath: '/responsible-gaming',
+      },
+      'refund-policy': {
+        title: 'Refund and Cancellation Policy · EarnFlow.in',
+        desc: 'Official ticket refund and draw cancellation policy on EarnFlow.in.',
+        canonicalPath: '/refund-policy',
+      },
+      'payment-policy': {
+        title: 'Payment Policy · EarnFlow.in',
+        desc: 'Official USDT (TRC-20) deposit and withdrawal payment policy on EarnFlow.in.',
+        canonicalPath: '/payment-policy',
+      },
+      'disclaimer': {
+        title: 'Disclaimer · EarnFlow.in',
+        desc: 'Platform legal disclaimer and participation terms for EarnFlow.in.',
+        canonicalPath: '/disclaimer',
+      },
+      'terms': {
+        title: 'Terms & Conditions · EarnFlow.in',
+        desc: 'Official Terms & Conditions for EarnFlow.in Four-Digit Lottery platform, USDT TRC-20 settlements, eligibility, and rules.',
+        canonicalPath: '/terms-and-conditions',
+      },
+      'privacy': {
+        title: 'Privacy Policy · EarnFlow.in',
+        desc: 'Official Privacy Policy of EarnFlow.in. Learn how our online gaming platform protects your data, Google authentication information, and USDT transactions.',
+        canonicalPath: '/privacy-policy',
+      },
+      'contact': {
+        title: 'Contact & Support · EarnFlow.in',
+        desc: 'Official Contact Support Desk for EarnFlow.in. Reach out for payment inquiries, deposit verification, or withdrawal assistance.',
+        canonicalPath: '/contact-support',
+      },
+      'results': {
+        title: 'Results · EarnFlow.in',
+        desc: 'Official Four-Digit Lottery winning numbers, prize distributions, and public draw records on EarnFlow.in.',
+        canonicalPath: '/results',
+      },
+      'not-found': {
+        title: '404 Page Not Found · EarnFlow.in',
+        desc: 'The requested page could not be found on EarnFlow.in.',
+        canonicalPath: '/',
+      },
+    };
+    const meta = seoMap[activeTab];
+    if (meta) {
+      document.title = meta.title;
+      const descEl = document.querySelector('meta[name="description"]');
+      if (descEl) descEl.setAttribute('content', meta.desc);
+      const canonEl = document.querySelector('link[rel="canonical"]');
+      if (canonEl) canonEl.setAttribute('href', `https://earnflow.in${meta.canonicalPath}`);
+    }
+  }, [activeTab, isAdminView]);
 
   // Ensure native fullscreen exits cleanly whenever user leaves the Game Room
   useEffect(() => {
@@ -1019,48 +1102,48 @@ function LotteryAppContent() {
 
                 {/* VIEW 12: TERMS & CONDITIONS PAGE */}
                 {activeTab === 'terms' && (
-                  <TermsPage 
-                    onBackToHome={handleGoHome} 
+                  <TermsPage
+                    onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
                 )}
 
                 {/* VIEW 13: PRIVACY POLICY PAGE */}
                 {activeTab === 'privacy' && (
-                  <PrivacyPolicyPage 
-                    onBackToHome={handleGoHome} 
+                  <PrivacyPolicyPage
+                    onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
                 )}
 
                 {/* VIEW 14: RESPONSIBLE GAMING PAGE */}
                 {activeTab === 'responsible-gaming' && (
-                  <ResponsibleGamingPage 
-                    onBackToHome={handleGoHome} 
+                  <ResponsibleGamingPage
+                    onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
                 )}
 
                 {/* VIEW 15: REFUND & CANCELLATION POLICY PAGE */}
                 {activeTab === 'refund-policy' && (
-                  <RefundPolicyPage 
-                    onBackToHome={handleGoHome} 
+                  <RefundPolicyPage
+                    onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
                 )}
 
                 {/* VIEW 16: PAYMENT POLICY PAGE */}
                 {activeTab === 'payment-policy' && (
-                  <PaymentPolicyPage 
-                    onBackToHome={handleGoHome} 
+                  <PaymentPolicyPage
+                    onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
                 )}
 
                 {/* VIEW 17: DISCLAIMER PAGE */}
                 {activeTab === 'disclaimer' && (
-                  <DisclaimerPage 
-                    onBackToHome={handleGoHome} 
+                  <DisclaimerPage
+                    onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
                 )}
@@ -1087,6 +1170,40 @@ function LotteryAppContent() {
                     onBackToHome={handleGoHome}
                     onNavigateToTab={handleSelectTab}
                   />
+                )}
+
+                {/* VIEW 21: UNKNOWN ROUTE 404 PAGE */}
+                {activeTab === 'not-found' && (
+                  <section
+                    data-testid="not-found-page"
+                    className="max-w-lg mx-auto px-4 py-16 sm:py-24 text-center space-y-4 animate-in fade-in duration-200"
+                  >
+                    <span className="inline-block text-[11px] font-mono-numbers px-3 py-1 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold uppercase tracking-wider">
+                      HTTP 404 · Route Not Found
+                    </span>
+                    <h1 className="font-display font-black text-2xl sm:text-3xl text-white">
+                      Page Not Found
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
+                      The page <span className="font-mono text-white">{typeof window !== 'undefined' ? window.location.pathname : ''}</span> does not exist or has moved.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleGoHome}
+                        className="btn-gold px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer shadow-lg shadow-amber-500/20"
+                      >
+                        Back to Home
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTab('results')}
+                        className="px-5 py-2.5 rounded-xl bg-[#141924] hover:bg-[#1a2130] border border-[#272a31] text-xs font-bold text-white cursor-pointer transition-colors"
+                      >
+                        View Official Results
+                      </button>
+                    </div>
+                  </section>
                 )}
               </>
             )}

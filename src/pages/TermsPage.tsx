@@ -87,10 +87,13 @@ export default function TermsPage({ onBackToHome, onNavigateToTab }: TermsPagePr
             Platform Description &amp; Single-Game Specialization
           </h2>
           <p>
-            <strong className="text-white">EarnFlow.in operates exclusively as an online Four-Digit Lottery gaming platform.</strong>
+            <strong className="text-white">EarnFlow.in operates exclusively as an online Four-Digit Lottery social entertainment platform.</strong>
           </p>
           <p>
             The Platform provides users with access to live Four-Digit Lottery events, number selection workstations, transparent countdown timers, automated draw results, balance management, and USDT (TRC-20) payment processing. No other casino games, arcade games, or slot machines operate on EarnFlow.in.
+          </p>
+          <p>
+            EarnFlow.in does not provide financial, investment, trading, or legal advisory services. Ticket participation is strictly for entertainment and does not constitute an investment product, and <strong className="text-white">past draw results do not predict or guarantee future outcomes</strong>.
           </p>
         </section>
 
@@ -205,10 +208,10 @@ export default function TermsPage({ onBackToHome, onNavigateToTab }: TermsPagePr
             Refund &amp; Cancellation Policy
           </h2>
           <p>
-            Once purchased and confirmed in the database, lottery tickets are non-cancellable and non-refundable by the player.
+            Once purchased and confirmed in the database, lottery tickets are non-cancellable and non-refundable by the player, and confirmed USDT (TRC-20) on-chain transfers are irreversible by blockchain design.
           </p>
           <p>
-            In the rare event that a scheduled draw is permanently canceled due to an unrecoverable technical disruption or administrative cancellation, 100% of the ticket purchase amount is refunded automatically to the originating user&apos;s wallet.
+            In the rare event that a scheduled draw is permanently canceled due to an unrecoverable technical disruption or administrative cancellation, 100% of the ticket purchase amount is refunded automatically to the originating user&apos;s wallet. For verified deposit processing issues, contact Customer Support before initiating external payment disputes.
           </p>
         </section>
 
@@ -224,7 +227,7 @@ export default function TermsPage({ onBackToHome, onNavigateToTab }: TermsPagePr
             <li>Exploiting platform glitches, software vulnerabilities, or network latency differences.</li>
             <li>Colluding or attempting to manipulate or reverse-engineer cryptographic random outcomes.</li>
             <li>Conducting denial-of-service (DoS) attacks or interfering with system infrastructure.</li>
-            <li>Engaging in money laundering, unauthorized payment usage, or fraudulent financial actions.</li>
+            <li>Engaging in money laundering, unauthorized payment usage, fraudulent payment disputes, or abusive chargebacks/reversal attempts after receiving wallet credits or lottery tickets (which will result in recovery/voiding of disputed credits and may result in account suspension or permanent termination).</li>
           </ul>
         </section>
 

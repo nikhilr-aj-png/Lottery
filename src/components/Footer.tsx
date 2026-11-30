@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLottery } from '../context/LotteryContext';
 import { usePwa } from '../context/PwaContext';
-import { 
+import {
   Download,
   Smartphone,
   CheckCircle2
@@ -17,12 +17,9 @@ export default function Footer({ onSelectTab, onGoHome }: FooterProps) {
   const netPoolSharePct = Math.max(0, Math.min(100, 100 - Number(platformSettings?.houseFeePercent ?? 5))).toFixed(1);
   const { isInstalled, isInstallable, triggerInstall } = usePwa();
 
-  const handleLinkClick = (e: React.MouseEvent, tabId: string, path: string) => {
+  const handleLinkClick = (e: React.MouseEvent, tabId: string) => {
     e.preventDefault();
     onSelectTab(tabId);
-    try {
-      window.history.pushState(null, '', path);
-    } catch {}
     const mainEl = document.getElementById('main-content');
     if (mainEl) mainEl.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -38,23 +35,23 @@ export default function Footer({ onSelectTab, onGoHome }: FooterProps) {
       className="shrink-0 w-full mt-auto border-t border-[#1F2737] bg-[#07090D] text-left pt-5 sm:pt-6 pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 px-3 xs:px-4 sm:px-6 lg:px-8 select-none box-border overflow-visible relative z-10"
     >
       <div className="w-full max-w-7xl 2xl:max-w-[1600px] 3xl:max-w-[1800px] 4k:max-w-[2000px] mx-auto space-y-4 sm:space-y-5">
-        
+
         {/* 1. MAIN FOOTER GRID */}
         <div className="grid grid-cols-2 md:grid-cols-12 gap-x-3 gap-y-5 xs:gap-x-4 md:gap-5 pb-4 sm:pb-5 border-b border-[#1F2737]">
-          
+
           {/* Column 1: Brand & Overview */}
           <div className={`col-span-2 ${showAppSection ? 'md:col-span-5 lg:col-span-4 xl:col-span-4' : 'md:col-span-6 lg:col-span-6 xl:col-span-5'} space-y-2.5 sm:space-y-3 min-w-0`}>
-            <div 
+            <div
               onClick={onGoHome}
               className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group select-none inline-flex"
               role="button"
               tabIndex={0}
               title="Return to EarnFlow Home Page"
             >
-              <img 
-                src="/logo.png" 
-                alt="EarnFlow.in Logo" 
-                className="w-7 h-7 xs:w-8 xs:h-8 rounded-full border border-amber-400/50 object-cover shadow-md shrink-0 group-hover:scale-105 transition-transform" 
+              <img
+                src="/logo.png"
+                alt="EarnFlow.in Logo"
+                className="w-7 h-7 xs:w-8 xs:h-8 rounded-full border border-amber-400/50 object-cover shadow-md shrink-0 group-hover:scale-105 transition-transform"
               />
               <span className="font-display font-black text-base xs:text-lg text-white">
                 EarnFlow<span className="text-amber-400">.in</span>
@@ -85,27 +82,27 @@ export default function Footer({ onSelectTab, onGoHome }: FooterProps) {
             </h4>
             <ul className="space-y-1.5 sm:space-y-2 text-[11px] xs:text-xs text-[#94A3B8] leading-snug">
               <li>
-                <a 
+                <a
                   href="/how-it-works"
-                  onClick={(e) => handleLinkClick(e, 'how-it-works', '/how-it-works')}
+                  onClick={(e) => handleLinkClick(e, 'how-it-works')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   How It Works
                 </a>
               </li>
               <li>
-                <a 
+                <a
                   href="/lottery-rules"
-                  onClick={(e) => handleLinkClick(e, 'rules', '/lottery-rules')}
+                  onClick={(e) => handleLinkClick(e, 'rules')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   Lottery Rules &amp; Prize Distribution
                 </a>
               </li>
               <li>
-                <a 
+                <a
                   href="/faq"
-                  onClick={(e) => handleLinkClick(e, 'faq', '/faq')}
+                  onClick={(e) => handleLinkClick(e, 'faq')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   Frequently Asked Questions
@@ -121,36 +118,36 @@ export default function Footer({ onSelectTab, onGoHome }: FooterProps) {
             </h4>
             <ul className="space-y-1.5 sm:space-y-2 text-[11px] xs:text-xs text-[#94A3B8] leading-snug">
               <li>
-                <a 
+                <a
                   href="/responsible-gaming"
-                  onClick={(e) => handleLinkClick(e, 'responsible-gaming', '/responsible-gaming')}
+                  onClick={(e) => handleLinkClick(e, 'responsible-gaming')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   Responsible Gaming
                 </a>
               </li>
               <li>
-                <a 
+                <a
                   href="/terms-and-conditions"
-                  onClick={(e) => handleLinkClick(e, 'terms', '/terms-and-conditions')}
+                  onClick={(e) => handleLinkClick(e, 'terms')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   Terms &amp; Conditions
                 </a>
               </li>
               <li>
-                <a 
+                <a
                   href="/contact-support"
-                  onClick={(e) => handleLinkClick(e, 'contact', '/contact-support')}
+                  onClick={(e) => handleLinkClick(e, 'contact')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   Contact &amp; Support
                 </a>
               </li>
               <li>
-                <a 
+                <a
                   href="/privacy-policy"
-                  onClick={(e) => handleLinkClick(e, 'privacy', '/privacy-policy')}
+                  onClick={(e) => handleLinkClick(e, 'privacy')}
                   className="hover:text-amber-400 active:text-amber-300 transition-colors cursor-pointer block break-words"
                 >
                   Privacy Policy
