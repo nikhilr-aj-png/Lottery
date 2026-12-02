@@ -231,7 +231,55 @@ function LotteryAppContent() {
   }, []);
 
   const [activeGameId, setActiveGameId] = useState(null);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+
+  const isNotificationsRoute = (path: string) => {
+    if (!path) return false;
+    const cleanPath = path.toLowerCase().split('?')[0].split('#')[0].replace(/\/+$/, '');
+    return cleanPath === '/notifications' || cleanPath === '/notification-center';
+  };
+
+  const [initialNotificationThreadId, setInitialNotificationThreadId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search || '').get('thread');
+    }
+    return null;
+  });
+
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const search = new URLSearchParams(window.location.search || '');
+      const pParam = search.get('p')?.toLowerCase().replace(/\/+$/, '');
+      return isNotificationsRoute(window.location.pathname) ||
+        Boolean(pParam && isNotificationsRoute('/' + pParam)) ||
+        search.get('tab') === 'notifications';
+    }
+    return false;
+  });
+
+  const openNotificationsCenter = (threadId?: string | null) => {
+    if (!user) {
+      requireAuth({ type: 'tab', tab: 'notifications' }, 'Please log in to view your notifications.');
+      return;
+    }
+    setInitialNotificationThreadId(threadId || null);
+    setIsNotificationsOpen(true);
+    const targetUrl = threadId ? `/notifications?thread=${encodeURIComponent(threadId)}` : '/notifications';
+    if (typeof window !== 'undefined' && (window.location.pathname + window.location.search) !== targetUrl) {
+      try {
+        window.history.pushState(null, '', targetUrl);
+      } catch { }
+    }
+  };
+
+  const closeNotificationsCenter = () => {
+    setIsNotificationsOpen(false);
+    setInitialNotificationThreadId(null);
+    if (typeof window !== 'undefined' && isNotificationsRoute(window.location.pathname)) {
+      try {
+        window.history.pushState(null, '', '/');
+      } catch { }
+    }
+  };
 
   // Parse dedicated game routes: /games/:gameSlug or /games/:gameSlug/:roomId (also normalize /game/:gameSlug)
   const parseGameRoute = (path) => {
@@ -430,6 +478,10 @@ function LotteryAppContent() {
       handleGoHome();
       return;
     }
+    if (tab === 'notifications') {
+      openNotificationsCenter(null);
+      return;
+    }
     if (PROTECTED_TABS.has(tab) && !user) {
       requireAuth({ type: 'tab', tab }, 'Please log in or create an account to access this section.');
       return;
@@ -594,10 +646,16 @@ function LotteryAppContent() {
       } else if (cleanPath === '/leaderboard' || window.location.hash === '#leaderboard' || search.get('tab') === 'leaderboard') {
         setActiveTab('leaderboard', false);
         document.title = 'Leaderboard · EarnFlow.in';
+      } else if (isNotificationsRoute(cleanPath) || search.get('tab') === 'notifications') {
+        setInitialNotificationThreadId(search.get('thread'));
+        setIsNotificationsOpen(true);
+        document.title = 'Notifications · EarnFlow.in';
       } else if (cleanPath === '/vip-membership' || cleanPath === '/vip' || search.get('tab') === 'vip-membership' || search.get('tab') === 'vip') {
+        setIsNotificationsOpen(false);
         setActiveTab('vip-membership', false);
         document.title = 'VIP Membership · EarnFlow.in';
       } else if (!gr && (cleanPath === '/' || cleanPath === '' || cleanPath === '/index.html' || cleanPath === '/lotteries' || cleanPath === '/profile' || cleanPath === '/wallet')) {
+        setIsNotificationsOpen(false);
         const tab = search.get('tab') || (cleanPath === '/profile' ? 'profile' : cleanPath === '/wallet' ? 'wallet' : null);
         if (tab) {
           setActiveTab(tab, false);
@@ -605,8 +663,10 @@ function LotteryAppContent() {
           setActiveTab('lotteries', false);
         }
       } else if (gr || onAdmin) {
+        setIsNotificationsOpen(false);
         if (gr) setActiveTab('lotteries', false);
       } else {
+        setIsNotificationsOpen(false);
         setActiveTab('not-found', false);
         document.title = '404 Page Not Found · EarnFlow.in';
       }
@@ -641,7 +701,7 @@ function LotteryAppContent() {
   useEffect(() => {
     if (authLoading) return;
 
-    const onProtectedRoute = Boolean(currentGameRoute) || isTransactionRoute || PROTECTED_TABS.has(activeTab);
+    const onProtectedRoute = Boolean(currentGameRoute) || isTransactionRoute || PROTECTED_TABS.has(activeTab) || isNotificationsOpen;
 
     if (user) {
       wasAuthenticatedRef.current = true;
@@ -677,6 +737,12 @@ function LotteryAppContent() {
             },
             'Please log in to enter the Four Digit Lottery Room.'
           );
+        } else if (isNotificationsOpen) {
+          requireAuth(
+            { type: 'tab', tab: 'notifications' },
+            'Please log in to view your notifications.'
+          );
+          setIsNotificationsOpen(false);
         } else {
           const targetTab = isTransactionRoute ? 'transactions' : activeTab;
           requireAuth(
@@ -688,6 +754,8 @@ function LotteryAppContent() {
 
       setCurrentGameRoute(null);
       setIsTransactionRoute(false);
+      setIsNotificationsOpen(false);
+      setInitialNotificationThreadId(null);
       setActiveGameId(null);
       setActiveTab('lotteries', false);
       if (typeof window !== 'undefined' && window.location.pathname !== '/') {
@@ -696,7 +764,7 @@ function LotteryAppContent() {
         } catch { }
       }
     }
-  }, [authLoading, user, activeTab, currentGameRoute, isTransactionRoute, pendingAuthRedirect, isAdminRoute]);
+  }, [authLoading, user, activeTab, currentGameRoute, isTransactionRoute, isNotificationsOpen, pendingAuthRedirect, isAdminRoute]);
 
   // Active events strictly filters out any pool whose draw time has expired
   const activeEvents = useMemo(() => {
@@ -915,7 +983,7 @@ function LotteryAppContent() {
               setIsSidebarCollapsed(prev => !prev);
             }
           }}
-          onOpenNotifications={() => setIsNotificationsOpen(true)}
+          onOpenNotifications={(threadId) => openNotificationsCenter(threadId)}
         />
       )}
 
@@ -1243,10 +1311,11 @@ function LotteryAppContent() {
       />
       <NotificationsModal
         isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
+        onClose={closeNotificationsCenter}
+        initialThreadId={initialNotificationThreadId}
         onNavigate={(tab) => {
-          setIsNotificationsOpen(false);
-          setActiveTab(tab);
+          closeNotificationsCenter();
+          handleSelectTab(tab);
         }}
       />
       <Toast />

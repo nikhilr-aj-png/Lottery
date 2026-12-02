@@ -954,6 +954,95 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Load private Special Message conversation thread for authenticated user
+  const getBroadcastThreadDetail = async (threadId: string) => {
+    if (!user?.id || !threadId) return { success: false, error: 'Authentication required' };
+    try {
+      const { data, error } = await supabase.rpc('get_broadcast_thread_detail', {
+        p_thread_id: threadId
+      });
+      if (error) throw error;
+      if (data?.success) {
+        setUserNotifications(prev =>
+          prev.map(n =>
+            n.thread_id === threadId
+              ? { ...n, is_read: true, thread_unread_count: 0, read_at: n.read_at || new Date().toISOString() }
+              : n
+          )
+        );
+        fetchUserNotifications(wallet?.address);
+        return data;
+      }
+      return { success: false, error: data?.error || 'Unable to load conversation' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to load conversation' };
+    }
+  };
+
+  // Submit private reply in a Special Message thread
+  const replyToSpecialBroadcast = async (threadId: string, body: string) => {
+    if (!user?.id || !threadId) return { success: false, error: 'Authentication required' };
+    try {
+      const { data, error } = await supabase.rpc('reply_to_special_broadcast', {
+        p_thread_id: threadId,
+        p_body: body
+      });
+      if (error) throw error;
+      if (!data?.success) {
+        return { success: false, error: data?.error || 'Failed to send reply' };
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to send reply' };
+    }
+  };
+
+  // Admin Notification & Broadcast Center RPC wrappers (database-enforced is_admin())
+  const adminGetBroadcasts = async () => {
+    const { data, error } = await supabase.rpc('admin_get_broadcasts');
+    if (error) throw error;
+    return data;
+  };
+
+  const adminSaveBroadcast = async (payload: Record<string, any>) => {
+    const { data, error } = await supabase.rpc('admin_save_broadcast', { p_payload: payload });
+    if (error) throw error;
+    return data;
+  };
+
+  const adminSendBroadcast = async (broadcastId: string) => {
+    const { data, error } = await supabase.rpc('admin_send_broadcast', { p_broadcast_id: broadcastId });
+    if (error) throw error;
+    return data;
+  };
+
+  const adminDeleteBroadcast = async (broadcastId: string) => {
+    const { data, error } = await supabase.rpc('admin_delete_broadcast', { p_broadcast_id: broadcastId });
+    if (error) throw error;
+    return data;
+  };
+
+  const adminGetBroadcastThreads = async (broadcastId: string) => {
+    const { data, error } = await supabase.rpc('admin_get_broadcast_threads', { p_broadcast_id: broadcastId });
+    if (error) throw error;
+    return data;
+  };
+
+  const adminGetThreadMessages = async (threadId: string) => {
+    const { data, error } = await supabase.rpc('admin_get_thread_messages', { p_thread_id: threadId });
+    if (error) throw error;
+    return data;
+  };
+
+  const adminReplyBroadcastThread = async (threadId: string, body: string) => {
+    const { data, error } = await supabase.rpc('admin_reply_broadcast_thread', {
+      p_thread_id: threadId,
+      p_body: body
+    });
+    if (error) throw error;
+    return data;
+  };
+
   // ============================================================================
   // SERVER-AUTHORITATIVE DAILY FLO REWARDS & 7-DAY STREAK (1 FLO = 1 USDT)
   // ============================================================================
@@ -3208,6 +3297,20 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'broadcast_threads', filter: userFilter },
+        () => {
+          fetchUserNotifications(walletAddressRef.current);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'broadcast_messages', filter: `recipient_user_id=eq.${uid}` },
+        () => {
+          fetchUserNotifications(walletAddressRef.current);
+        }
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'user_daily_streaks', filter: userFilter },
         () => {
           setRewardsSyncTick((t) => t + 1);
@@ -4542,6 +4645,15 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         markNotificationAsRead,
         markAllNotificationsAsRead,
         clearUserNotifications,
+        getBroadcastThreadDetail,
+        replyToSpecialBroadcast,
+        adminGetBroadcasts,
+        adminSaveBroadcast,
+        adminSendBroadcast,
+        adminDeleteBroadcast,
+        adminGetBroadcastThreads,
+        adminGetThreadMessages,
+        adminReplyBroadcastThread,
         claimDailyBonus,
         claimDailyFloReward,
         getDailyFloRewardStatus,

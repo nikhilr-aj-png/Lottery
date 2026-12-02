@@ -57,11 +57,13 @@ import {
   Share2,
   Menu,
   X,
-  Megaphone
+  Megaphone,
+  Bell
 } from 'lucide-react';
 import ReferralsManagement from './ReferralsManagement';
 import SpinWheelManagement from './SpinWheelManagement';
 import MonthlyLeaderboardManagement from './MonthlyLeaderboardManagement';
+import NotificationBroadcastCenter from './NotificationBroadcastCenter';
 
 interface AdminConsoleProps {
   onLogout?: () => void;
@@ -107,6 +109,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
       if (p.includes('/referrals') || window.location.search.includes('tab=referrals')) return 'referrals';
       if (p.includes('/spin-wheel') || window.location.search.includes('tab=spin-wheel')) return 'spin-wheel';
       if (p.includes('/monthly-leaderboard') || window.location.search.includes('tab=monthly-leaderboard')) return 'monthly-leaderboard';
+      if (p.includes('/notifications') || window.location.search.includes('tab=notifications-broadcast')) return 'notifications-broadcast';
       if (p.includes('/settings') || window.location.search.includes('tab=settings')) return 'settings';
     }
     return 'overview';
@@ -178,6 +181,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
       if (tab === 'referrals') targetPath = '/admin/referrals';
       else if (tab === 'spin-wheel') targetPath = '/admin/spin-wheel';
       else if (tab === 'monthly-leaderboard') targetPath = '/admin/monthly-leaderboard';
+      else if (tab === 'notifications-broadcast') targetPath = '/admin/notifications';
       else if (tab === 'settings') targetPath = '/admin/settings';
       window.history.replaceState(null, '', targetPath);
     } catch (e) { }
@@ -723,6 +727,13 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
         switchAdminTab('support');
         fetchSupportTickets();
       }
+    },
+    {
+      id: 'notifications-broadcast',
+      label: 'Notification & Broadcast Center',
+      icon: Bell,
+      isActive: activeAdminTab === 'notifications-broadcast',
+      onClick: () => switchAdminTab('notifications-broadcast')
     },
     {
       id: 'referrals',
@@ -2610,6 +2621,15 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
                     })}
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* ============================================================== */}
+            {/* TAB: NOTIFICATION & BROADCAST CENTER                          */}
+            {/* ============================================================== */}
+            {activeAdminTab === 'notifications-broadcast' && (
+              <div className="space-y-6 animate-in fade-in duration-150">
+                <NotificationBroadcastCenter />
               </div>
             )}
 
