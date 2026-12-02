@@ -18,6 +18,20 @@ supabase/.temp/
 .temp/
 scratch/
 
+# Backups, database dumps, data exports & secret/key files
+*.dump
+*.bak
+*backup*.json
+*backup*.sql
+*dump*.sql
+*export*.json
+*export*.csv
+supabase/backup_*.json
+*.pem
+*.key
+*.p12
+!supabase/migrations/*.sql
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -1211,36 +1211,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Universal Server-Authoritative Credit RPC (Authenticated Only)
-  const creditCredits = async (amount: any, type: any = 'game_win', referenceId: any = null, description: any = null, metadata: any = {}) => {
-    if (!user?.id) {
-      return { success: false, error: 'Authentication required' };
-    }
-    try {
-      const numAmount = parseFloat(amount);
-      if (isNaN(numAmount) || numAmount <= 0) {
-        return { success: false, error: 'Invalid amount' };
-      }
-      const { data, error } = await supabase.rpc('credit_virtual_credits', {
-        p_amount: numAmount,
-        p_transaction_type: type,
-        p_reference_id: referenceId,
-        p_description: description,
-        p_user_address: wallet.address,
-        p_target_user_id: user?.id || null,
-        p_metadata: metadata
-      });
-      if (error) throw error;
-      if (data && data.success && data.new_balance !== undefined) {
-        setWallet(prev => ({ ...prev, balance: parseFloat(data.new_balance) }));
-        fetchWalletLedger();
-      }
-      return data;
-    } catch (err) {
-      console.error('creditCredits error:', err);
-      return { success: false, error: err.message };
-    }
-  };
+  // Remove unused client creditCredits wrapper: all user credits are issued strictly by
+  // authoritative server-side SECURITY DEFINER RPCs (`claim_daily_bonus`, `spin_lucky_wheel`,
+  // `finalize_lottery_draw_secure`, `process_confirmed_deposit_secure`).
 
   // Provably Fair Draw Audits State - 100% Dynamic from Supabase lottery_draw_audits table
   const [drawAudits, setDrawAudits] = useState<any[]>([]);
@@ -4661,7 +4634,6 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         adminUpdateRewardSettings,
         adminGetRewardsAnalytics,
         debitCredits,
-        creditCredits,
         adminDeleteTicket,
         platformSettings,
         adminUpdatePlatformSettings,
