@@ -8,7 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
-    "test": "node --test scripts/verify_email_policy_and_gateway.mjs scripts/verify_auth_email_change_guard.mjs scripts/verify_email_outbox_implementation.mjs scripts/verify_historical_lottery_preservation.mjs scripts/verify_notification_broadcast_center.mjs",
+    "test": "node --test scripts/verify_email_policy_and_gateway.mjs scripts/verify_auth_email_change_guard.mjs scripts/verify_email_outbox_implementation.mjs scripts/verify_historical_lottery_preservation.mjs scripts/verify_notification_broadcast_center.mjs scripts/verify_security_remediation_20261214.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
