@@ -46,18 +46,41 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
 -- Backfill existing secrets from public.lottery_events into public.lottery_event_secrets
+-- Preserve both top-level secret columns and legacy fallback keys embedded in metadata JSONB
 INSERT INTO public.lottery_event_secrets (
   event_id, preset_winning_digits, winning_codes, server_seed, created_at, updated_at
 )
 SELECT
   le.id,
-  le.preset_winning_digits,
+  COALESCE(
+    NULLIF(trim(COALESCE(le.preset_winning_digits, '')), ''),
+    CASE
+      WHEN le.metadata IS NOT NULL AND jsonb_typeof(le.metadata) = 'object'
+        THEN COALESCE(
+          NULLIF(trim(COALESCE(le.metadata->>'preset_winning_digits', '')), ''),
+          NULLIF(trim(COALESCE(le.metadata->>'target_winning_digits', '')), '')
+        )
+      ELSE NULL
+    END
+  ),
   CASE
+    WHEN le.winning_codes IS NOT NULL AND jsonb_typeof(le.winning_codes) = 'array' AND jsonb_array_length(le.winning_codes) > 0
+      THEN le.winning_codes
+    WHEN le.metadata IS NOT NULL AND jsonb_typeof(le.metadata) = 'object'
+         AND jsonb_typeof(le.metadata->'winning_codes') = 'array' AND jsonb_array_length(le.metadata->'winning_codes') > 0
+      THEN le.metadata->'winning_codes'
     WHEN le.winning_codes IS NOT NULL AND jsonb_typeof(le.winning_codes) = 'array'
       THEN le.winning_codes
     ELSE '[]'::jsonb
   END,
-  le.server_seed,
+  COALESCE(
+    NULLIF(trim(COALESCE(le.server_seed, '')), ''),
+    CASE
+      WHEN le.metadata IS NOT NULL AND jsonb_typeof(le.metadata) = 'object'
+        THEN NULLIF(trim(COALESCE(le.metadata->>'server_seed', '')), '')
+      ELSE NULL
+    END
+  ),
   COALESCE(le.created_at, now()),
   now()
 FROM public.lottery_events le
@@ -117,9 +140,16 @@ BEGIN
     END;
   END IF;
 
+  -- Preserve finalized historical draw outputs regardless of current status
+  -- (e.g., completed, settled, or archived/deleted after finalization), and also
+  -- treat completed/settled rows with draw_executed_at as finalized.
+  -- Never treat draw_executed_at alone as finalized for active/processing rows.
   v_is_finalized := (
-    lower(COALESCE(NEW.status, '')) IN ('completed', 'settled')
-    AND NEW.finalized_at IS NOT NULL
+    NEW.finalized_at IS NOT NULL
+    OR (
+      lower(COALESCE(NEW.status, '')) IN ('completed', 'settled')
+      AND NEW.draw_executed_at IS NOT NULL
+    )
   );
 
   -- Before finalization, no draw outcome or seed may exist on the public row
@@ -145,6 +175,7 @@ CREATE TRIGGER trg_sanitize_lottery_events_public_row
   EXECUTE FUNCTION public.sanitize_lottery_event_public_row();
 
 -- Sanitize all existing public.lottery_events rows cleanly (bypass expiration lock for cleanup)
+-- Preserve draw outputs whenever finalized_at IS NOT NULL (or completed/settled with draw_executed_at)
 DO $$
 BEGIN
   PERFORM set_config('earnflow.internal_finalizing', 'true', true);
@@ -158,27 +189,32 @@ BEGIN
       ELSE metadata
     END,
     winning_codes = CASE
-      WHEN lower(COALESCE(status, '')) IN ('completed', 'settled') AND finalized_at IS NOT NULL
+      WHEN finalized_at IS NOT NULL
+           OR (lower(COALESCE(status, '')) IN ('completed', 'settled') AND draw_executed_at IS NOT NULL)
         THEN winning_codes
       ELSE '[]'::jsonb
     END,
     winning_digits = CASE
-      WHEN lower(COALESCE(status, '')) IN ('completed', 'settled') AND finalized_at IS NOT NULL
+      WHEN finalized_at IS NOT NULL
+           OR (lower(COALESCE(status, '')) IN ('completed', 'settled') AND draw_executed_at IS NOT NULL)
         THEN winning_digits
       ELSE NULL
     END,
     draw_result_codes = CASE
-      WHEN lower(COALESCE(status, '')) IN ('completed', 'settled') AND finalized_at IS NOT NULL
+      WHEN finalized_at IS NOT NULL
+           OR (lower(COALESCE(status, '')) IN ('completed', 'settled') AND draw_executed_at IS NOT NULL)
         THEN draw_result_codes
       ELSE '[]'::jsonb
     END,
     draw_result_details = CASE
-      WHEN lower(COALESCE(status, '')) IN ('completed', 'settled') AND finalized_at IS NOT NULL
+      WHEN finalized_at IS NOT NULL
+           OR (lower(COALESCE(status, '')) IN ('completed', 'settled') AND draw_executed_at IS NOT NULL)
         THEN draw_result_details
       ELSE '{}'::jsonb
     END,
     revealed_seed = CASE
-      WHEN lower(COALESCE(status, '')) IN ('completed', 'settled') AND finalized_at IS NOT NULL
+      WHEN finalized_at IS NOT NULL
+           OR (lower(COALESCE(status, '')) IN ('completed', 'settled') AND draw_executed_at IS NOT NULL)
         THEN revealed_seed
       ELSE NULL
     END;
@@ -789,7 +825,13 @@ BEGIN
 
   SELECT * INTO v_secret FROM public.lottery_event_secrets WHERE event_id = p_event_id;
 
-  v_is_finalized := (v_event.status IN ('completed', 'settled') AND v_event.finalized_at IS NOT NULL);
+  v_is_finalized := (
+    v_event.finalized_at IS NOT NULL
+    OR (
+      lower(COALESCE(v_event.status, '')) IN ('completed', 'settled')
+      AND v_event.draw_executed_at IS NOT NULL
+    )
+  );
   v_has_saved_digits := (
     COALESCE(v_secret.preset_winning_digits, v_event.preset_winning_digits) IS NOT NULL
     OR (v_secret.winning_codes IS NOT NULL AND jsonb_typeof(v_secret.winning_codes) = 'array' AND jsonb_array_length(v_secret.winning_codes) > 0)
