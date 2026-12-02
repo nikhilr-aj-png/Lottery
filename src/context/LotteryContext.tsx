@@ -7,6 +7,7 @@ import { normalizeVipConfig } from '../utils/vipPricing';
 import {
   OTP_COOLDOWN_SECONDS,
   OtpOperationType,
+  PLATFORM_SENDER_GMAIL,
   buildClientFingerprint,
   createOtpIdempotencyKey,
   getAppAuthEnvironment,
@@ -14,7 +15,84 @@ import {
   normalizeAuthEmail,
   setOtpCooldown,
   validateOtpRecipientEmail,
+  validateOutboundEmailRecipient,
+  validatePlatformSupportEmail,
 } from '../utils/authEmailGuard';
+
+// Public-only lottery_events columns (explicitly excludes preset_winning_digits & server_seed)
+export const SAFE_LOTTERY_EVENT_COLUMNS = [
+  'id',
+  'title',
+  'badge',
+  'ticket_price',
+  'pool_prize',
+  'draw_time',
+  'status',
+  'winning_digits',
+  'participants_count',
+  'tickets_sold',
+  'sha256_seed',
+  'block_target',
+  'created_at',
+  'revealed_seed',
+  'client_seed',
+  'nonce',
+  'snapshot_count',
+  'draw_audit_id',
+  'game_id',
+  'room_id',
+  'room_name',
+  'description',
+  'currency',
+  'start_time',
+  'duration_value',
+  'duration_unit',
+  'cooldown_value',
+  'cooldown_unit',
+  'cooldown_until',
+  'jackpot_mode',
+  'min_jackpot',
+  'max_jackpot',
+  'jackpot_selection_method',
+  'ticket_limit_mode',
+  'max_total_tickets',
+  'max_tickets_per_user',
+  'draw_mode',
+  'winner_mode',
+  'winner_count',
+  'winner_payout_share_percent',
+  'winner_distribution',
+  'is_active',
+  'metadata',
+  'winning_codes',
+  'winning_code_count',
+  'codes_timing',
+  'codes_locked',
+  'is_paused',
+  'pause_reason',
+  'locked_jackpot',
+  'draw_result_codes',
+  'draw_result_details',
+  'draw_executed_at',
+  'is_deleted',
+  'archived_at',
+  'finalized_at',
+  'ticket_visibility_until',
+  'deleted_by',
+  'deletion_reason',
+  'scheduled_publish_at',
+  'published_at',
+  'processing_started_at',
+  'gross_ticket_sales',
+  'house_charge_collected',
+  'net_prize_funding',
+  'event_category',
+  'result_published_at',
+  'result_visible_until',
+  'processing_error',
+  'processing_error_at',
+  'processing_attempts'
+].join(',');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const LotteryContext = createContext<any>(null);
@@ -128,8 +206,8 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       effectiveStatus = 'expired';
     }
 
-    // Winning digits strictly real from database — zero dummy '7429'
-    const effectiveWinningDigits = row.winning_digits || null;
+    // Winning digits & draw codes strictly revealed ONLY after authorized server finalization
+    const effectiveWinningDigits = isFinalized ? (row.winning_digits || null) : null;
 
     // Currency: USDT only
     const currency = (row.currency || meta.currency || 'USDT').toUpperCase();
@@ -152,22 +230,24 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     const maxTotalTickets = row.max_total_tickets ? Number(row.max_total_tickets) : (meta.max_total_tickets ? Number(meta.max_total_tickets) : null);
     const maxTicketsPerUser = row.max_tickets_per_user ? Number(row.max_tickets_per_user) : (meta.max_tickets_per_user ? Number(meta.max_tickets_per_user) : null);
 
-    // Draw & Winner Rules
+    // Draw & Winner Rules (never expose pre-reveal preset digits on public event objects)
     const drawMode = row.draw_mode || meta.draw_mode || 'random';
-    const presetWinningDigits = row.preset_winning_digits || meta.preset_winning_digits || meta.target_winning_digits || null;
+    const presetWinningDigits = null;
     const winnerMode = row.winner_mode || meta.winner_mode || ((row.winner_count && row.winner_count > 1) ? 'multiple' : 'single');
     const winnerCount = Math.max(1, Number(row.winner_count || meta.winner_count || 1));
     const winnerPayoutSharePercent = Number(row.winner_payout_share_percent || meta.winner_share_percent || 100);
     const winnerDistribution = row.winner_distribution || meta.winner_distribution || [{ position: 1, percent: 100 }];
 
-    // Multi-Winning Codes & Lifecycle
+    // Multi-Winning Codes & Lifecycle (populated ONLY after draw finalization)
     let winningCodes: string[] = [];
-    if (Array.isArray(row.winning_codes)) {
-      winningCodes = row.winning_codes.map((c: any) => String(c).padStart(4, '0'));
-    } else if (presetWinningDigits) {
-      winningCodes = [String(presetWinningDigits).padStart(4, '0')];
-    } else if (row.winning_digits) {
-      winningCodes = [String(row.winning_digits).padStart(4, '0')];
+    if (isFinalized) {
+      if (Array.isArray(row.draw_result_codes) && row.draw_result_codes.length > 0) {
+        winningCodes = row.draw_result_codes.map((c: any) => String(c).padStart(4, '0'));
+      } else if (Array.isArray(row.winning_codes) && row.winning_codes.length > 0) {
+        winningCodes = row.winning_codes.map((c: any) => String(c).padStart(4, '0'));
+      } else if (row.winning_digits) {
+        winningCodes = [String(row.winning_digits).padStart(4, '0')];
+      }
     }
     const winningCodeCount = Number(row.winning_code_count || (winningCodes.length > 0 ? winningCodes.length : winnerCount));
     const codesTiming = row.codes_timing || meta.codes_timing || (winningCodes.length > 0 ? 'configured' : 'after_publishing');
@@ -184,11 +264,13 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     const lockedJackpot = jackpotMode === 'range'
       ? (row.locked_jackpot !== null && row.locked_jackpot !== undefined ? Number(row.locked_jackpot) : null)
       : (row.locked_jackpot !== null && row.locked_jackpot !== undefined ? Number(row.locked_jackpot) : Number(row.pool_prize || 0));
-    const drawResultCodes = Array.isArray(row.draw_result_codes) && row.draw_result_codes.length > 0
-      ? row.draw_result_codes
-      : (row.winning_digits ? [row.winning_digits] : []);
-    const drawResultDetails = row.draw_result_details || null;
-    const drawExecutedAt = row.draw_executed_at || null;
+    const drawResultCodes = isFinalized
+      ? (Array.isArray(row.draw_result_codes) && row.draw_result_codes.length > 0
+          ? row.draw_result_codes
+          : (row.winning_digits ? [row.winning_digits] : []))
+      : [];
+    const drawResultDetails = isFinalized ? (row.draw_result_details || null) : null;
+    const drawExecutedAt = isFinalized ? (row.draw_executed_at || null) : null;
 
     return {
       id: row.id,
@@ -266,7 +348,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       participantsCount: Number(row.participants_count || 0),
       ticketsSold: Number(row.tickets_sold || 0),
       sha256Seed: row.sha256_seed || '',
-      revealedSeed: row.revealed_seed || '',
+      revealedSeed: isFinalized ? (row.revealed_seed || '') : '',
       clientSeed: row.client_seed || '',
       nonce: row.nonce || 1,
       snapshotCount: Number(row.snapshot_count || 0),
@@ -405,18 +487,48 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   // --------------------------------------------------------------------------
   const [events, setEvents] = useState<any[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
+  const [adminEventSecrets, setAdminEventSecrets] = useState<Record<string, { presetWinningDigits: string | null; winningCodes: string[] }>>({});
+  const eventsFetchSeqRef = React.useRef<number>(0);
+
+  const refreshAdminEventSecrets = async () => {
+    const role = String(profile?.role || '').toLowerCase();
+    if (!user?.id || !['admin', 'super_admin'].includes(role)) {
+      setAdminEventSecrets({});
+      return;
+    }
+    try {
+      const { data, error } = await supabase.rpc('admin_get_event_secrets_secure');
+      if (!error && data && typeof data === 'object') {
+        const mapped: Record<string, { presetWinningDigits: string | null; winningCodes: string[] }> = {};
+        for (const [evtId, val] of Object.entries(data as Record<string, any>)) {
+          mapped[evtId] = {
+            presetWinningDigits: val?.preset_winning_digits || null,
+            winningCodes: Array.isArray(val?.winning_codes)
+              ? val.winning_codes.map((c: any) => String(c).padStart(4, '0'))
+              : []
+          };
+        }
+        setAdminEventSecrets(mapped);
+      }
+    } catch (err) {
+      console.warn('refreshAdminEventSecrets notice:', err);
+    }
+  };
 
   // Fetch events directly from Supabase database synced with authoritative server time
   const refreshEvents = async () => {
+    const fetchSeq = ++eventsFetchSeqRef.current;
     try {
       const [{ data: srvTime }, { data, error }] = await Promise.all([
         supabase.rpc('get_server_time_ms'),
         supabase
           .from('lottery_events')
-          .select('*')
+          .select(SAFE_LOTTERY_EVENT_COLUMNS)
           .neq('status', 'deleted')
           .order('created_at', { ascending: false })
       ]);
+
+      if (fetchSeq !== eventsFetchSeqRef.current) return;
 
       let serverNow = Date.now() + serverTimeOffsetMs;
       if (typeof srvTime === 'number' && srvTime > 0) {
@@ -433,7 +545,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       console.error('refreshEvents error:', err);
     } finally {
-      setLoadingEvents(false);
+      if (fetchSeq === eventsFetchSeqRef.current) {
+        setLoadingEvents(false);
+      }
     }
   };
 
@@ -1078,7 +1192,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         return { verified: false, error: 'Draw outcome not found for verification.' };
       }
       const pubHash = evt.sha256Seed || evt.sha256_seed;
-      const revSeed = evt.revealedSeed || evt.revealed_seed || evt.serverSeed || evt.server_seed;
+      const revSeed = evt.revealedSeed || evt.revealed_seed;
       if (!pubHash) {
         return { verified: false, error: 'Cryptographic commit hash not available for this event.' };
       }
@@ -1492,6 +1606,14 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         return { success: false, error: errMsg };
       }
 
+      const rawSupportEmail = (newSettings.supportEmail || platformSettings.supportEmail || PLATFORM_SENDER_GMAIL).trim();
+      const supportEmailCheck = validatePlatformSupportEmail(rawSupportEmail);
+      if (!supportEmailCheck.valid) {
+        const errMsg = supportEmailCheck.error || 'Support email must be a valid deliverable email address (not @earnflow.in).';
+        showToast(errMsg, 'error');
+        return { success: false, error: errMsg };
+      }
+
       const payload: any = {
         ...platformSettings,
         ...newSettings,
@@ -1504,7 +1626,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         vipPurchasesEnabled: nextPurchasesEnabled,
         vipRenewalsEnabled: nextRenewalsEnabled,
         vipPlans: parsedPlans,
-        supportEmail: (newSettings.supportEmail || platformSettings.supportEmail).trim(),
+        supportEmail: supportEmailCheck.cleanEmail,
         usernameChangeFee: parseFloat(newSettings.usernameChangeFee !== undefined ? newSettings.usernameChangeFee : (platformSettings.usernameChangeFee ?? 5.0)),
         apkDownloadUrl: (newSettings.apkDownloadUrl !== undefined ? newSettings.apkDownloadUrl : (platformSettings.apkDownloadUrl || '/download/earnflow.apk')).trim(),
         resultsRetentionHours: Number(newSettings.resultsRetentionHours !== undefined ? newSettings.resultsRetentionHours : (platformSettings.resultsRetentionHours || 1)),
@@ -2032,6 +2154,16 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         data: result?.data || { user: null, session: null },
         error: null,
         retryAfterSeconds: cooldownSecs,
+        deliveryState: result?.deliveryState || {
+          requestAccepted: true,
+          authProviderAccepted: true,
+          smtpHandoffAttempted: true,
+          actualDeliveryConfirmed: false,
+          bounceReceived: false,
+          stage: 'delivery_status_unknown',
+          smtpProvider: 'gmail_smtp',
+          senderEmail: PLATFORM_SENDER_GMAIL,
+        },
       };
     } catch (err: any) {
       console.error(`dispatchGuardedOtpRequest (${action}) error:`, err);
@@ -2847,6 +2979,20 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     refreshEvents();
   }, [user?.id, isEffectiveVip]);
 
+  const isAdminUserRef = React.useRef<boolean>(false);
+
+  // Load admin-only event secrets strictly for authenticated admin/super_admin accounts
+  useEffect(() => {
+    const role = String(profile?.role || '').toLowerCase();
+    const isAdm = Boolean(user?.id && ['admin', 'super_admin'].includes(role));
+    isAdminUserRef.current = isAdm;
+    if (isAdm) {
+      refreshAdminEventSecrets();
+    } else {
+      setAdminEventSecrets({});
+    }
+  }, [user?.id, profile?.role]);
+
   // Bind single stable Realtime lottery_events channel with authenticated JWT once auth settles
   useEffect(() => {
     if (authLoading) return;
@@ -2878,6 +3024,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
               }
             }
             refreshEvents();
+            if (isAdminUserRef.current) {
+              refreshAdminEventSecrets();
+            }
             if (user?.id) {
               fetchTickets();
             }
@@ -2889,6 +3038,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
             }
             if (status === 'SUBSCRIBED') {
               refreshEvents();
+              if (isAdminUserRef.current) {
+                refreshAdminEventSecrets();
+              }
             }
           });
       } catch (err) {
@@ -3940,101 +4092,65 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       const theme = eventData.theme || 'cyberpunk';
       const bannerImage = eventData.bannerImage || '';
 
-      // Cryptographic Seed & SHA-256 commit
-      const randBytes = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      const serverSeed = `seed_${randBytes}`;
-      const sha256Seed = `0x${randBytes}`;
-
       const eventCategory = eventData.eventCategory === 'vip' ? 'vip' : 'normal';
 
-      const metadataObj = {
-        block: `#${Math.floor(19400000 + Math.random() * 100000)}`,
-        theme,
-        banner_image: bannerImage,
-        room_name: roomName,
-        currency,
-        event_category: eventCategory,
-        jackpot_mode: jackpotMode,
-        min_jackpot: minJackpot,
-        max_jackpot: maxJackpot,
-        locked_jackpot: lockedJackpot,
-        ticket_limit_mode: ticketLimitMode,
-        max_total_tickets: maxTotalTickets,
-        max_tickets_per_user: maxTicketsPerUser,
-        draw_mode: drawMode,
-        preset_winning_digits: presetDigits,
-        winning_codes: winningCodes,
-        winning_code_count: winningCodeCount,
-        codes_timing: codesTiming,
-        winner_mode: winnerMode,
-        winner_count: winningCodeCount,
-        winner_share_percent: winnerPayoutSharePercent,
-        winner_distribution: winnerDistribution
-      };
+      const { data: rpcData, error: rpcError } = await supabase.rpc('admin_create_event_secure', {
+        p_payload: {
+          id: newId,
+          title,
+          badge,
+          theme,
+          bannerImage,
+          eventCategory,
+          roomId,
+          roomName,
+          description,
+          currency,
+          ticketPrice,
+          durationValue: durationVal,
+          durationUnit: durUnit,
+          publishMode,
+          scheduledPublishAt: scheduledPublishIso,
+          jackpotMode,
+          fixedJackpot: jackpotMode === 'fixed' ? poolPrize : null,
+          minJackpot,
+          maxJackpot,
+          jackpotSelectionMethod,
+          selectedJackpotAmount: jackpotMode === 'range' && jackpotSelectionMethod === 'manual' ? poolPrize : null,
+          poolPrize,
+          ticketLimitMode,
+          maxTotalTickets,
+          maxTicketsPerUser,
+          winnerMode,
+          drawMode,
+          codesTiming,
+          winningCodes,
+          winningCodeCount,
+          presetWinningDigits: presetDigits,
+          winnerDistribution
+        }
+      });
 
-      const insertPayload: any = {
-        id: newId,
-        title,
-        badge,
-        event_category: eventCategory,
-        game_id: 'lottery',
-        room_id: roomId,
-        room_name: roomName,
-        description,
-        currency,
-        ticket_price: ticketPrice,
-        pool_prize: poolPrize,
-        locked_jackpot: lockedJackpot,
-        start_time: startTime,
-        duration_value: durationVal,
-        duration_unit: durUnit,
-        draw_time: drawTime,
-        cooldown_value: cooldownVal,
-        cooldown_unit: 'minutes',
-        cooldown_until: cooldownUntil,
-        scheduled_publish_at: scheduledPublishIso,
-        published_at: publishedIso,
-        jackpot_mode: jackpotMode,
-        min_jackpot: minJackpot,
-        max_jackpot: maxJackpot,
-        jackpot_selection_method: jackpotSelectionMethod,
-        ticket_limit_mode: ticketLimitMode,
-        max_total_tickets: maxTotalTickets,
-        max_tickets_per_user: maxTicketsPerUser,
-        draw_mode: drawMode,
-        preset_winning_digits: presetDigits,
-        winning_codes: winningCodes,
-        winning_code_count: winningCodeCount,
-        codes_timing: codesTiming,
-        codes_locked: false,
-        winner_mode: winnerMode,
-        winner_count: winningCodeCount,
-        winner_payout_share_percent: winnerPayoutSharePercent,
-        winner_distribution: winnerDistribution,
-        status: initialStatus,
-        winning_digits: null,
-        participants_count: 0,
-        tickets_sold: 0,
-        sha256_seed: sha256Seed,
-        server_seed: serverSeed,
-        is_active: isActiveInitial,
-        block_target: JSON.stringify(metadataObj),
-        metadata: metadataObj
-      };
-
-      const { data, error } = await supabase.from('lottery_events').insert(insertPayload).select();
-      if (error) {
-        throw error;
+      if (rpcError) {
+        throw rpcError;
+      }
+      if (!rpcData?.success) {
+        throw new Error(rpcData?.error || 'Failed to deploy lottery event.');
       }
 
-      await refreshEvents();
+      await Promise.all([refreshEvents(), refreshAdminEventSecrets()]);
       showToast(
         publishMode === 'schedule'
           ? `📅 Event "${title}" scheduled cleanly for publication!`
           : `🎉 New Lottery Event "${title}" published to live platform!`,
         'success'
       );
-      return { success: true, eventId: newId, status: initialStatus, scheduledPublishAt: scheduledPublishIso };
+      return {
+        success: true,
+        eventId: rpcData.event_id || newId,
+        status: rpcData.status || initialStatus,
+        scheduledPublishAt: rpcData.scheduled_publish_at || scheduledPublishIso
+      };
     } catch (err: any) {
       console.error('adminCreateEvent error:', err);
       showToast('Failed to deploy lottery event: ' + (err.message || err), 'error');
@@ -4120,7 +4236,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         throw new Error(rpcData.error || 'Unable to save winning digits.');
       }
 
-      await refreshEvents();
+      await Promise.all([refreshEvents(), refreshAdminEventSecrets()]);
       showToast('Winning digits saved to database! Event stays active/pending until final draw processing.', 'success');
       return { success: true, ...rpcData };
     } catch (err: any) {
@@ -4133,16 +4249,16 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   // Pause / Resume an event with documented reason (Part 3)
   const adminPauseEvent = async (eventId: string, isPaused: boolean, reason: string = '') => {
     try {
-      const { error } = await supabase
-        .from('lottery_events')
-        .update({
-          is_paused: isPaused,
-          pause_reason: reason,
-          status: isPaused ? 'paused' : 'active'
-        })
-        .eq('id', eventId);
+      const { data, error } = await supabase.rpc('admin_set_event_pause_secure', {
+        p_event_id: eventId,
+        p_is_paused: isPaused,
+        p_reason: reason
+      });
 
       if (error) throw error;
+      if (data && data.success === false) {
+        throw new Error(data.error || 'Failed to update event pause status.');
+      }
       await refreshEvents();
       showToast(isPaused ? `Event paused: ${reason || 'Administrative hold'}` : 'Event resumed to active status!', 'info');
       return { success: true };
@@ -4221,6 +4337,14 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       requireAuth({ type: 'tab', tab: 'contact' }, 'Please log in to submit a support inquiry.');
       return { success: false, error: 'Authentication required' };
     }
+    const candidateEmail = (email || user?.email || '').trim();
+    const emailValidation = validateOutboundEmailRecipient(candidateEmail);
+    if (!emailValidation.valid) {
+      const errMsg = emailValidation.error || 'Please provide a valid deliverable contact email address.';
+      showToast(errMsg, 'error');
+      return { success: false, error: errMsg };
+    }
+
     const ticketId = `tkt-${Date.now().toString(36)}-${Math.floor(100 + Math.random() * 900)}`;
     const userMeta = {
       name: (name || '').trim(),
@@ -4233,7 +4357,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       name: userMeta.name,
       username: userMeta.username,
       userId: userMeta.userId,
-      email: (email || user?.email || '').trim(),
+      email: emailValidation.cleanEmail,
       subject: (subject || 'General Inquiry').trim(),
       message: (message || '').trim(),
       status: 'pending',
@@ -4333,6 +4457,8 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         events,
         loadingEvents,
         refreshEvents,
+        adminEventSecrets,
+        refreshAdminEventSecrets,
         games,
         loadingGames,
         refreshGames,

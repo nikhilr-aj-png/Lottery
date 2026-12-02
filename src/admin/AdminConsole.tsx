@@ -6,6 +6,7 @@ import GamesManagementSuperHub from './GamesManagementSuperHub';
 import { GAMES } from '../engine';
 import { supabase } from '../lib/supabase';
 import { calculateVipPlanPricing, normalizeVipConfig } from '../utils/vipPricing';
+import { validateOutboundEmailRecipient } from '../utils/authEmailGuard';
 import {
   ShieldAlert,
   PlusCircle,
@@ -72,6 +73,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
     user,
     profile,
     events,
+    adminEventSecrets,
     withdrawals,
     games = [],
     loadingGames = false,
@@ -340,13 +342,14 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   // Sync customDigits & drawWinnerCount when selectedEventId changes
   useEffect(() => {
     const target = events.find(e => e.id === selectedEventId);
-    if (target?.targetWinningDigits || target?.winningDigits) {
-      setCustomDigits(target.targetWinningDigits || target.winningDigits);
+    const secretEntry = adminEventSecrets?.[selectedEventId];
+    if (secretEntry?.presetWinningDigits || target?.targetWinningDigits || target?.winningDigits) {
+      setCustomDigits(secretEntry?.presetWinningDigits || target?.targetWinningDigits || target?.winningDigits);
     }
     if (target?.winnerCount) {
       setDrawWinnerCount(String(target.winnerCount));
     }
-  }, [selectedEventId, events]);
+  }, [selectedEventId, events, adminEventSecrets]);
 
   const selectedEvent = events.find(e => e.id === selectedEventId);
 
@@ -2411,15 +2414,26 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
 
                       // Pre-filled email subject and body
                       const emailSubject = `Re: [EarnFlow Support] ${ticket.subject} (Ticket #${ticket.id})`;
-                      const emailBody = `Hello ${ticket.name},\n\nThank you for reaching out to EarnFlow.in Support regarding Ticket #${ticket.id}.\n\nYour Inquiry:\n"${ticket.message}"\n\nResponse:\n\n\n--\nEarnFlow.in Administrative Support Desk\nsupport@earnflow.in`;
+                      const emailBody = `Hello ${ticket.name},\n\nThank you for reaching out to EarnFlow.in Support regarding Ticket #${ticket.id}.\n\nYour Inquiry:\n"${ticket.message}"\n\nResponse:\n\n\n--\nEarnFlow.in Administrative Support Desk\n${supportEmail?.trim() || 'earnflow.user@gmail.com'}`;
+
+                      const recipientValidation = validateOutboundEmailRecipient(ticket.email || '');
+                      const mailTarget = recipientValidation.valid ? recipientValidation.cleanEmail : '';
 
                       // Direct Gmail Web Compose link
-                      const gmailComposeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(ticket.email)}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+                      const gmailComposeUrl = mailTarget
+                        ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(mailTarget)}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`
+                        : '';
 
                       // Default system / mobile mailto link
-                      const mailtoUrl = `mailto:${ticket.email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+                      const mailtoUrl = mailTarget
+                        ? `mailto:${mailTarget}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`
+                        : '';
 
                       const handleReplyGmail = () => {
+                        if (!gmailComposeUrl) {
+                          showToast(recipientValidation.error || 'Cannot reply: ticket has an invalid or @earnflow.in email address.', 'error');
+                          return;
+                        }
                         window.open(gmailComposeUrl, '_blank', 'noopener,noreferrer');
                         if (ticket.status === 'pending') {
                           adminUpdateTicketStatus(ticket.id, 'replied');
@@ -2427,6 +2441,10 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
                       };
 
                       const handleReplyDefaultMail = () => {
+                        if (!mailtoUrl) {
+                          showToast(recipientValidation.error || 'Cannot reply: ticket has an invalid or @earnflow.in email address.', 'error');
+                          return;
+                        }
                         window.location.href = mailtoUrl;
                         if (ticket.status === 'pending') {
                           adminUpdateTicketStatus(ticket.id, 'replied');

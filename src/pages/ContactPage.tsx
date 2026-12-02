@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLottery } from '../context/LotteryContext';
+import { validateOutboundEmailRecipient } from '../utils/authEmailGuard';
 import { 
   Mail, 
   MessageSquare, 
@@ -66,8 +67,9 @@ export default function ContactPage({ onBackToHome }: ContactPageProps) {
       showToast('Please enter your full name', 'error');
       return;
     }
-    if (!email.trim() || !email.includes('@')) {
-      showToast('Please enter a valid email address', 'error');
+    const emailCheck = validateOutboundEmailRecipient(email);
+    if (!emailCheck.valid) {
+      showToast(emailCheck.error || 'Please enter a valid deliverable email address', 'error');
       return;
     }
     if (!message.trim() || message.trim().length < 10) {
@@ -80,7 +82,7 @@ export default function ContactPage({ onBackToHome }: ContactPageProps) {
       const res = await submitSupportTicket({
         name,
         username,
-        email,
+        email: emailCheck.cleanEmail,
         subject,
         message
       });

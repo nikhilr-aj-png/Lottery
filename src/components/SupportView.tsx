@@ -12,6 +12,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useLottery } from '../context/LotteryContext';
 import { useSoundFX } from '../hooks/useSoundFX';
+import { validateOutboundEmailRecipient } from '../utils/authEmailGuard';
 import {
   Headphones,
   HelpCircle,
@@ -33,6 +34,12 @@ import {
   AlertCircle,
   Coins
 } from 'lucide-react';
+
+const resolveValidEmail = (candidates: unknown[]) =>
+  candidates
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .map((value) => validateOutboundEmailRecipient(value))
+    .find((res) => res.valid)?.cleanEmail || '';
 
 const FAQS = [
   {
@@ -65,6 +72,7 @@ export default function SupportView() {
   const { user, profile, wallet, showToast, setIsAuthModalOpen, platformSettings, requireAuth } = useLottery();
   const { playClick, playChipBet } = useSoundFX();
   const supportEmail = platformSettings?.supportEmail ? platformSettings.supportEmail.trim() : '';
+  const storedPlayerEmail = resolveValidEmail([user?.email, profile?.email]);
 
   // Active Support Tab: 'faq' | 'tickets' | 'responsible'
   const [activeTab, setActiveTab] = useState('faq');
@@ -141,6 +149,15 @@ export default function SupportView() {
       return;
     }
 
+    const resolvedPlayerEmail = resolveValidEmail([user?.email, profile?.email, contactEmail]);
+    if (!resolvedPlayerEmail) {
+      const explicitCheck = !storedPlayerEmail && contactEmail.trim()
+        ? validateOutboundEmailRecipient(contactEmail)
+        : null;
+      showToast(explicitCheck?.error || 'Please enter a valid deliverable contact email address.', 'error');
+      return;
+    }
+
     setIsSubmitting(true);
     playClick();
 
@@ -152,7 +169,7 @@ export default function SupportView() {
         user_address: wallet?.address || 'Anonymous',
         name: profile?.username || user?.user_metadata?.username || 'Player',
         username: profile?.username || 'Player',
-        email: user?.email || contactEmail || supportEmail || 'support@earnflow.in',
+        email: resolvedPlayerEmail,
         subject: `[${ticketCategory}] ${ticketSubject.trim()}`,
         message: ticketMessage.trim(),
         status: 'open',
@@ -350,7 +367,7 @@ export default function SupportView() {
                     </select>
                   </div>
 
-                  {!user && (
+                  {!storedPlayerEmail && (
                     <div>
                       <label className="text-[11px] font-mono-numbers font-bold text-[#94A3B8] block mb-1">
                         Contact Email:

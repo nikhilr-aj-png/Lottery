@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { SAFE_LOTTERY_EVENT_COLUMNS } from '../context/LotteryContext';
 import { 
   Trophy, 
   Clock, 
@@ -73,7 +74,7 @@ export default function LotteryShowResultScreen({
     try {
       const { data: eventData, error: eventErr } = await supabase
         .from('lottery_events')
-        .select('*')
+        .select(SAFE_LOTTERY_EVENT_COLUMNS)
         .eq('id', eventId)
         .maybeSingle();
 
@@ -94,19 +95,33 @@ export default function LotteryShowResultScreen({
     fetchVerifiedData();
   }, [fetchVerifiedData]);
 
-  // Real Winning 4-Digit Codes List (STRICT ZERO DUMMY: empty array if not yet drawn)
+  // Real Winning 4-Digit Codes List (STRICT ZERO DUMMY & STRICT POST-FINALIZATION ONLY)
   const winningCodesList: string[] = useMemo(() => {
     if (!activeEvent) return [];
 
-    const rawCodes = 
+    const rawStatus = String(activeEvent.status || '').toLowerCase().trim();
+    const isFinalizedCompleted =
+      ['completed', 'settled'].includes(rawStatus) &&
+      Boolean(
+        activeEvent.finalizedAtMs ||
+        activeEvent.finalized_at ||
+        activeEvent.resultPublishedAtMs ||
+        activeEvent.result_published_at ||
+        activeEvent.drawExecutedAt ||
+        activeEvent.draw_executed_at ||
+        activeEvent.winningDigits ||
+        activeEvent.winning_digits
+      );
+
+    if (!isFinalizedCompleted) {
+      return [];
+    }
+
+    const rawCodes =
       activeEvent.drawResultCodes ||
       activeEvent.draw_result_codes ||
-      activeEvent.winningCodes ||
-      activeEvent.winning_codes ||
       activeEvent.winningDigits ||
-      activeEvent.winning_digits ||
-      activeEvent.presetWinningDigits ||
-      activeEvent.preset_winning_digits;
+      activeEvent.winning_digits;
 
     let codes: string[] = [];
 

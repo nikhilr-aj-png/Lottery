@@ -1,3 +1,16 @@
+export const PLATFORM_SENDER_GMAIL = 'earnflow.user@gmail.com';
+
+export type EmailDeliveryStage =
+  | 'request_accepted'
+  | 'auth_provider_accepted'
+  | 'smtp_handoff_attempted'
+  | 'delivery_confirmed'
+  | 'bounce_received'
+  | 'delivery_status_unknown'
+  | 'blocked_before_dispatch'
+  | 'provider_rejected'
+  | 'dry_run_sandbox';
+
 const EMAIL_REGEX =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
@@ -24,6 +37,8 @@ export function normalizeAuthEmail(email: string): string {
   return (email || '').trim().toLowerCase();
 }
 
+export const normalizeEmailAddress = normalizeAuthEmail;
+
 export function getAppAuthEnvironment(): 'production' | 'qa' | 'sandbox' {
   const viteEnv =
     typeof import.meta !== 'undefined' && import.meta.env
@@ -40,12 +55,14 @@ export function getAppAuthEnvironment(): 'production' | 'qa' | 'sandbox' {
   return 'production';
 }
 
-export function validateOtpRecipientEmail(email: string): {
+export interface EmailPolicyValidationResult {
   valid: boolean;
   cleanEmail: string;
   reasonCode?: string;
   error?: string;
-} {
+}
+
+export function validateOutboundEmailRecipient(email: string): EmailPolicyValidationResult {
   const cleanEmail = normalizeAuthEmail(email);
   if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
     return {
@@ -58,7 +75,7 @@ export function validateOtpRecipientEmail(email: string): {
 
   const [localPart = '', domainPart = ''] = cleanEmail.split('@');
   const topDomain = domainPart.split('.').pop() || '';
-  if (!domainPart || !domainPart.includes('.') || topDomain.length < 2) {
+  if (!localPart || !domainPart || !domainPart.includes('.') || topDomain.length < 2) {
     return {
       valid: false,
       cleanEmail,
@@ -73,16 +90,21 @@ export function validateOtpRecipientEmail(email: string): {
       cleanEmail,
       reasonCode: 'UNROUTABLE_PLATFORM_DOMAIN',
       error:
-        'Email addresses ending in @earnflow.in cannot receive OTP verification emails. Please register or recover using your personal email (e.g. Gmail or Outlook).',
+        'Email addresses ending in @earnflow.in do not have an active mailbox and cannot receive emails. Please use your personal email (e.g. Gmail or Outlook).',
     };
   }
 
-  if (BLOCKED_LOCAL_PREFIXES.some((prefix) => localPart.startsWith(prefix))) {
+  const baseLocalPart = localPart.split('+')[0] || localPart;
+  if (
+    BLOCKED_LOCAL_PREFIXES.some(
+      (prefix) => localPart.startsWith(prefix) || baseLocalPart.startsWith(prefix)
+    )
+  ) {
     return {
       valid: false,
       cleanEmail,
       reasonCode: 'SYNTHETIC_QA_PREFIX_BLOCKED',
-      error: 'Automated QA/probe test addresses are blocked from receiving OTP emails.',
+      error: 'Automated QA/probe test addresses are blocked from receiving emails.',
     };
   }
 
@@ -94,11 +116,19 @@ export function validateOtpRecipientEmail(email: string): {
       valid: false,
       cleanEmail,
       reasonCode: 'RESERVED_OR_DISPOSABLE_DOMAIN',
-      error: 'Test or disposable email domains cannot receive verification codes.',
+      error: 'Test or disposable email domains cannot receive platform emails.',
     };
   }
 
   return { valid: true, cleanEmail };
+}
+
+export function validateOtpRecipientEmail(email: string): EmailPolicyValidationResult {
+  return validateOutboundEmailRecipient(email);
+}
+
+export function validatePlatformSupportEmail(email: string): EmailPolicyValidationResult {
+  return validateOutboundEmailRecipient(email);
 }
 
 function getCooldownGroup(operation: OtpOperationType): 'signup' | 'recovery' {

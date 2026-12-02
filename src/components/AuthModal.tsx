@@ -293,7 +293,7 @@ function AuthModalContent() {
       setSignupOtpCode('');
       setSignupStep(2);
       setCountdown(nextCooldown);
-      showToast(`Verification code sent to ${cleanEmail}`, 'success');
+      showToast(`Verification email request accepted for ${cleanEmail}. Check your inbox or spam folder.`, 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to initialize account.');
     } finally {
@@ -363,7 +363,7 @@ function AuthModalContent() {
       const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
       setOtpCooldown('resend_signup', nextCooldown, cleanEmail);
       setCountdown(nextCooldown);
-      showToast('New 6-digit verification code sent!', 'success');
+      showToast('New verification email request accepted. Check your inbox or spam folder.', 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to resend code. Please wait a moment.');
     } finally {
@@ -411,7 +411,7 @@ function AuthModalContent() {
       setConfirmPassword('');
       setForgotStep(2);
       setForgotCountdown(nextCooldown);
-      showToast(`Password reset 6-digit OTP code sent to ${cleanEmail}!`, 'success');
+      showToast(`Password reset OTP request accepted for ${cleanEmail}. Check your inbox or spam folder.`, 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to send password reset code.');
     } finally {
@@ -490,7 +490,7 @@ function AuthModalContent() {
       const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
       setOtpCooldown('recovery', nextCooldown, cleanEmail);
       setForgotCountdown(nextCooldown);
-      showToast('New 6-digit verification code sent!', 'success');
+      showToast('New password reset OTP request accepted. Check your inbox or spam folder.', 'success');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to resend code.');
     } finally {

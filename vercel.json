@@ -1,4 +1,14 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
+  "functions": {
+    "api/auth-send-email.ts": {
+      "maxDuration": 10
+    },
+    "api/dispatch-email-outbox.ts": {
+      "maxDuration": 10
+    }
+  },
   "redirects": [
     {
       "source": "/terms-and-conditions.html",
@@ -13,7 +23,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|icons/|items/|download/|favicon|logo\\.png|apple-touch-icon\\.png|manifest\\.|robots\\.txt|sitemap\\.xml|sw\\.js|llms|404\\.html|CNAME).*)",
+      "source": "/((?!api(?:/|$)|assets/|icons/|items/|download/|favicon|logo\\.png|apple-touch-icon\\.png|manifest\\.|robots\\.txt|sitemap\\.xml|sw\\.js|llms|404\\.html|CNAME).*)",
       "destination": "/index.html"
     }
   ]

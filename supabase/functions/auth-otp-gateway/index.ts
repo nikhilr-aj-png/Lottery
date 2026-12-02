@@ -245,10 +245,24 @@ serve(async (req) => {
       p_retry_count: 0,
     });
 
+    // IMPORTANT: GoTrue HTTP 200 only means Supabase Auth accepted the request and
+    // attempted synchronous handoff to Gmail SMTP (smtp.gmail.com:587).
+    // Final recipient inbox delivery is asynchronous and cannot be confirmed here.
     return jsonResponse({
       success: true,
       cooldownSeconds: Number(guard.cooldown_seconds || 60),
       logId: guard.log_id,
+      deliveryState: {
+        requestAccepted: true,
+        authProviderAccepted: true,
+        smtpHandoffAttempted: true,
+        actualDeliveryConfirmed: false,
+        bounceReceived: false,
+        stage: "delivery_status_unknown",
+        smtpProvider: "gmail_smtp",
+        senderEmail: "earnflow.user@gmail.com",
+        note: "Auth provider accepted request and attempted Gmail SMTP handoff; final inbox delivery status is unknown.",
+      },
       data: {
         user: userObj,
         session: sessionObj,

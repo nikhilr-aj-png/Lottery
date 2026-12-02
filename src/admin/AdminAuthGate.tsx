@@ -144,7 +144,7 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@earnflow.in"
+                  placeholder="admin@gmail.com"
                   className="w-full bg-[#07090d] border border-[#272a31] focus:border-[#ffd700] rounded-xl pl-10 pr-3 py-2.5 text-xs text-white outline-none transition-colors"
                   required
                 />

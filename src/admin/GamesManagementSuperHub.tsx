@@ -132,6 +132,7 @@ export default function GamesManagementSuperHub({
   const platformSettings = lotteryCtx?.platformSettings;
   const adminUpdatePlatformSettings = lotteryCtx?.adminUpdatePlatformSettings;
   const liveEvents = lotteryCtx?.events || events || [];
+  const adminEventSecrets = lotteryCtx?.adminEventSecrets || {};
   const allTickets = lotteryCtx?.tickets || [];
   const allAudits = lotteryCtx?.drawAudits || [];
   const allPayouts = lotteryCtx?.winnerPayouts || [];
@@ -310,7 +311,14 @@ export default function GamesManagementSuperHub({
     setWcDrawMode(evt.drawMode === 'preset' ? 'preset' : 'random');
 
     let codes: string[] = [];
-    if (Array.isArray(evt.winningCodes) && evt.winningCodes.length > 0) {
+    const secretEntry = adminEventSecrets?.[evt.id];
+    if (Array.isArray(secretEntry?.winningCodes) && secretEntry.winningCodes.length > 0) {
+      codes = secretEntry.winningCodes
+        .map((c: any) => String(c).replace(/\D/g, '').padStart(4, '0'))
+        .filter((c: string) => c.length === 4);
+    } else if (secretEntry?.presetWinningDigits) {
+      codes = [String(secretEntry.presetWinningDigits).replace(/\D/g, '').padStart(4, '0')];
+    } else if (Array.isArray(evt.winningCodes) && evt.winningCodes.length > 0) {
       codes = evt.winningCodes
         .map((c: any) => String(c).replace(/\D/g, '').padStart(4, '0'))
         .filter((c: string) => c.length === 4);
@@ -1087,12 +1095,17 @@ export default function GamesManagementSuperHub({
                       const isActive = !isConcluded && !isScheduled && !isExpired;
                       const currency = evt.currency || 'USDT';
 
-                      // Winning codes display
-                      const codesList: string[] = Array.isArray(evt.winningCodes) && evt.winningCodes.length > 0
-                        ? evt.winningCodes
-                        : evt.presetWinningDigits
-                          ? [evt.presetWinningDigits]
-                          : [];
+                      // Winning codes display (resolved from admin-only secret store or finalized result)
+                      const secretEntry = adminEventSecrets?.[evt.id];
+                      const codesList: string[] = Array.isArray(secretEntry?.winningCodes) && secretEntry.winningCodes.length > 0
+                        ? secretEntry.winningCodes
+                        : secretEntry?.presetWinningDigits
+                          ? [secretEntry.presetWinningDigits]
+                          : Array.isArray(evt.winningCodes) && evt.winningCodes.length > 0
+                            ? evt.winningCodes
+                            : evt.presetWinningDigits
+                              ? [evt.presetWinningDigits]
+                              : [];
 
                       return (
                         <div
@@ -2588,11 +2601,16 @@ export default function GamesManagementSuperHub({
             {viewDetailsEvent && (() => {
               const eventPayouts = allPayouts.filter((p: any) => p.eventId === viewDetailsEvent.id);
               const isConcluded = viewDetailsEvent.status === 'completed';
-              const codesList: string[] = Array.isArray(viewDetailsEvent.winningCodes) && viewDetailsEvent.winningCodes.length > 0
-                ? viewDetailsEvent.winningCodes
-                : viewDetailsEvent.presetWinningDigits
-                  ? [viewDetailsEvent.presetWinningDigits]
-                  : [];
+              const secretEntry = adminEventSecrets?.[viewDetailsEvent.id];
+              const codesList: string[] = Array.isArray(secretEntry?.winningCodes) && secretEntry.winningCodes.length > 0
+                ? secretEntry.winningCodes
+                : secretEntry?.presetWinningDigits
+                  ? [secretEntry.presetWinningDigits]
+                  : Array.isArray(viewDetailsEvent.winningCodes) && viewDetailsEvent.winningCodes.length > 0
+                    ? viewDetailsEvent.winningCodes
+                    : viewDetailsEvent.presetWinningDigits
+                      ? [viewDetailsEvent.presetWinningDigits]
+                      : [];
               const auditHistory = viewDetailsEvent.metadata?.audit_log || [];
 
               return (
