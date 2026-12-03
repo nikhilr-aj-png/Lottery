@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLottery } from '../context/LotteryContext';
+import { supabase } from '../lib/supabase';
 import AdminAuthGate from './AdminAuthGate';
 import AdminConsole from './AdminConsole';
 
@@ -9,21 +10,33 @@ interface AdminPortalProps {
 
 export default function AdminPortal({ onSwitchToUserLobby }: AdminPortalProps) {
   const { user, profile, logout } = useLottery();
-  const [passcodeAuth, setPasscodeAuth] = useState(() => {
-    return sessionStorage.getItem('earnflow_admin_auth') === 'true';
-  });
+  const [serverVerifiedSuperAdmin, setServerVerifiedSuperAdmin] = useState(false);
+  const [verifying, setVerifying] = useState(true);
 
-  // Allowed if user has database role super_admin OR authenticated with master key
-  const isSuperAdmin = (user && profile?.role === 'super_admin') || passcodeAuth;
-
-  const handleAuthenticated = () => {
-    setPasscodeAuth(true);
+  const verifyServerSuperAdmin = async () => {
+    if (!user?.id) {
+      setServerVerifiedSuperAdmin(false);
+      setVerifying(false);
+      return;
+    }
+    setVerifying(true);
+    try {
+      const { data, error } = await supabase.rpc('is_super_admin');
+      setServerVerifiedSuperAdmin(!error && data === true && profile?.role === 'super_admin');
+    } catch {
+      setServerVerifiedSuperAdmin(false);
+    } finally {
+      setVerifying(false);
+    }
   };
 
-  const handleLogout = () => {
-    sessionStorage.removeItem('earnflow_admin_auth');
-    setPasscodeAuth(false);
-    logout();
+  useEffect(() => {
+    void verifyServerSuperAdmin();
+  }, [user?.id, profile?.role]);
+
+  const handleLogout = async () => {
+    setServerVerifiedSuperAdmin(false);
+    await logout();
     if (onSwitchToUserLobby) {
       onSwitchToUserLobby();
     } else {
@@ -32,8 +45,23 @@ export default function AdminPortal({ onSwitchToUserLobby }: AdminPortalProps) {
     }
   };
 
-  if (!isSuperAdmin) {
-    return <AdminAuthGate onAuthenticated={handleAuthenticated} onCancel={onSwitchToUserLobby} />;
+  if (verifying) {
+    return (
+      <div className="min-h-screen bg-[#07090d] flex items-center justify-center text-xs text-[#9b8f7c]">
+        Verifying server-side Super Admin authorization...
+      </div>
+    );
+  }
+
+  if (!user?.id || !serverVerifiedSuperAdmin) {
+    return (
+      <AdminAuthGate
+        onAuthenticated={() => {
+          void verifyServerSuperAdmin();
+        }}
+        onCancel={onSwitchToUserLobby}
+      />
+    );
   }
 
   return <AdminConsole onLogout={handleLogout} onSwitchToUserLobby={onSwitchToUserLobby} />;

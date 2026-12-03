@@ -2876,15 +2876,15 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   const fetchWallet = async (addressToFetch: any = null) => {
     if (!user?.id) return;
     try {
-      const targetAddr = addressToFetch || wallet.address;
-      let query = supabase.from('lottery_wallets').select('*');
+      const targetAddr = String(addressToFetch || walletAddressRef.current || wallet.address || '').trim();
+      let query = supabase.from('lottery_wallets').select('*').eq('user_id', user.id);
       if (targetAddr) {
-        query = query.or(`user_id.eq.${user.id},address.eq.${targetAddr}`);
+        query = query.eq('address', targetAddr);
       } else {
-        query = query.eq('user_id', user.id);
+        query = query.order('updated_at', { ascending: false }).order('address', { ascending: true }).limit(1);
       }
 
-      const { data, error } = await query.order('updated_at', { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await query.maybeSingle();
 
       if (!error && data) {
         setWallet(prev => ({
@@ -2895,9 +2895,9 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
           lifetimeWon: parseFloat(data.lifetime_won || 0),
           network: data.network || 'TRC-20'
         }));
-      } else if (!data && user?.id) {
+      } else if (!data && user?.id && !targetAddr) {
         const randHex = Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-        const addrToUse = targetAddr || profile?.trc20_address || ('0x' + randHex);
+        const addrToUse = profile?.trc20_address || ('0x' + randHex);
         await supabase.from('lottery_wallets').upsert({
           address: addrToUse,
           user_id: user.id,
@@ -2921,6 +2921,8 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Clear all user-scoped state cleanly on logout or session expiry
   const resetPrivateUserState = () => {
+    activePurchaseAttemptRef.current = null;
+    setPendingPurchaseAttempt(null);
     setProfile(null);
     setNeedsUsernameSetup(false);
     setTickets([]);
@@ -3159,6 +3161,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       fetchWalletLedger(activeAddr);
       fetchUserNotifications(activeAddr);
       fetchVipMembershipLogs(uid);
+      verifyPendingPurchaseAttempt(uid);
     };
 
     const userPrivateChannel = supabase
@@ -3181,6 +3184,13 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         { event: '*', schema: 'public', table: 'lottery_wallets', filter: userFilter },
         (payload: any) => {
           if (payload?.new && payload.new.balance !== undefined && payload.new.balance !== null) {
+            if (
+              walletAddressRef.current &&
+              payload.new.address &&
+              String(payload.new.address).toLowerCase() !== String(walletAddressRef.current).toLowerCase()
+            ) {
+              return;
+            }
             const committedBal = parseFloat(payload.new.balance);
             if (Number.isFinite(committedBal)) {
               setWallet(prev => ({
@@ -3311,6 +3321,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
           fetchWallet(walletAddressRef.current);
           fetchWalletLedger(walletAddressRef.current);
           fetchDeposits();
+          verifyPendingPurchaseAttempt(uid);
         }
       });
 
@@ -3445,8 +3456,165 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     return '0000';
   };
 
-  // Purchase Lottery Tickets
+  // Purchase Lottery Tickets — Durable Idempotency + Lost-Response Recovery
+  const PURCHASE_ATTEMPT_STORAGE_PREFIX = 'earnflow:pending_ticket_purchase:';
+  const PURCHASE_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
   const isPurchasingTicketsRef = React.useRef(false);
+  const activePurchaseAttemptRef = React.useRef<{
+    idempotencyKey: string;
+    userId: string;
+    eventId: string;
+    walletAddress: string;
+    ticketNumbers: string[];
+    signature: string;
+    status: 'pending' | 'uncertain';
+    createdAt: number;
+  } | null>(null);
+  const [pendingPurchaseAttempt, setPendingPurchaseAttempt] = React.useState<{
+    idempotencyKey: string;
+    userId: string;
+    eventId: string;
+    walletAddress: string;
+    ticketNumbers: string[];
+    signature: string;
+    status: 'pending' | 'uncertain';
+    createdAt: number;
+  } | null>(null);
+
+  const getPurchaseStorageKey = (uid: string) => `${PURCHASE_ATTEMPT_STORAGE_PREFIX}${uid}`;
+
+  const readPersistedPurchaseAttempt = (uid: string) => {
+    if (!uid || typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+      const raw = window.localStorage.getItem(getPurchaseStorageKey(uid));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (
+        !parsed ||
+        typeof parsed.idempotencyKey !== 'string' ||
+        parsed.userId !== uid ||
+        typeof parsed.eventId !== 'string' ||
+        typeof parsed.walletAddress !== 'string' ||
+        !Array.isArray(parsed.ticketNumbers) ||
+        typeof parsed.signature !== 'string' ||
+        typeof parsed.createdAt !== 'number'
+      ) {
+        return null;
+      }
+      if (Date.now() - parsed.createdAt > PURCHASE_ATTEMPT_TTL_MS) {
+        window.localStorage.removeItem(getPurchaseStorageKey(uid));
+        return null;
+      }
+      return parsed as {
+        idempotencyKey: string;
+        userId: string;
+        eventId: string;
+        walletAddress: string;
+        ticketNumbers: string[];
+        signature: string;
+        status: 'pending' | 'uncertain';
+        createdAt: number;
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const writePersistedPurchaseAttempt = (attempt: {
+    idempotencyKey: string;
+    userId: string;
+    eventId: string;
+    walletAddress: string;
+    ticketNumbers: string[];
+    signature: string;
+    status: 'pending' | 'uncertain';
+    createdAt: number;
+  }) => {
+    activePurchaseAttemptRef.current = attempt;
+    setPendingPurchaseAttempt(attempt);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(getPurchaseStorageKey(attempt.userId), JSON.stringify(attempt));
+      } catch {
+        // Ignore storage quota errors while preserving in-memory attempt ref
+      }
+    }
+  };
+
+  const clearPersistedPurchaseAttempt = (uid?: string | null) => {
+    activePurchaseAttemptRef.current = null;
+    setPendingPurchaseAttempt(null);
+    if (uid && typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(getPurchaseStorageKey(uid));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+
+  const reconcileCompletedPurchaseUI = async (payload: any, fallbackCount: number, fallbackTotal: number, fallbackEventId?: string, recovered = false) => {
+    if (payload?.new_balance !== undefined && payload?.new_balance !== null) {
+      setWallet(prev => ({
+        ...prev,
+        balance: parseFloat(payload.new_balance)
+      }));
+    }
+    const boughtCount = payload?.tickets_count ?? payload?.tickets_bought ?? fallbackCount;
+    const spentAmt = parseFloat(payload?.total_cost ?? payload?.total_spent ?? fallbackTotal);
+    showToast(
+      recovered
+        ? `Previous purchase verified! ${boughtCount} ticket(s) confirmed (${spentAmt.toFixed(2)} USDT).`
+        : `Success! Purchased ${boughtCount} ticket(s) for ${spentAmt.toFixed(2)} USDT!`,
+      'success'
+    );
+    await fetchTickets();
+    if (fallbackEventId) await fetchTakenTicketNumbers(fallbackEventId);
+    await refreshEvents();
+    await fetchWalletLedger();
+  };
+
+  const verifyPendingPurchaseAttempt = async (uid: string): Promise<'completed' | 'not_found' | 'processing' | 'unavailable'> => {
+    const attempt = readPersistedPurchaseAttempt(uid) || activePurchaseAttemptRef.current;
+    if (!attempt || attempt.userId !== uid) return 'not_found';
+
+    setPendingPurchaseAttempt(attempt);
+    activePurchaseAttemptRef.current = attempt;
+
+    try {
+      const { data, error } = await supabase.rpc('get_lottery_ticket_purchase_status_secure', {
+        p_idempotency_key: attempt.idempotencyKey
+      });
+      if (error) {
+        return 'unavailable';
+      }
+      if (data?.status === 'completed' && data?.response?.success) {
+        clearPersistedPurchaseAttempt(uid);
+        await reconcileCompletedPurchaseUI(
+          data.response,
+          attempt.ticketNumbers.length,
+          Number(data.response.total_cost || 0),
+          attempt.eventId,
+          true
+        );
+        return 'completed';
+      }
+      if (data?.status === 'processing') {
+        writePersistedPurchaseAttempt({ ...attempt, status: 'uncertain' });
+        return 'processing';
+      }
+      if (data?.status === 'not_found') {
+        clearPersistedPurchaseAttempt(uid);
+        if (attempt.status === 'uncertain') {
+          showToast('Previous interrupted purchase did not complete and was not charged. You can safely place your order.', 'info');
+        }
+        return 'not_found';
+      }
+      return 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  };
 
   const buyTickets = async (eventId, ticketNumbers) => {
     // Prevent repeated purchases through rapid clicking / multiple requests
@@ -3459,6 +3627,12 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     if (!user) {
       showToast('Authentication required: Please log in to purchase lottery tickets!', 'error');
       setIsAuthModalOpen(true);
+      return false;
+    }
+
+    const activeWalletAddr = String(walletAddressRef.current || wallet.address || '').trim();
+    if (!activeWalletAddr) {
+      showToast('Your active wallet is still syncing. Please wait a moment and try again.', 'info');
       return false;
     }
 
@@ -3475,7 +3649,6 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     }
 
     // Check if any requested ticket number is already purchased in this event!
-    // Each 4-digit number (0000-9999) can only be purchased ONCE across all players.
     const takenTicketsForEvent = tickets.filter(t =>
       (t.eventId === eventId || t.event_id === eventId)
     );
@@ -3485,8 +3658,13 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     ]);
 
     const seenInOrder = new Set();
+    const formattedNumbers: string[] = [];
     for (const num of ticketNumbers) {
       const formatted = String(num).padStart(4, '0');
+      if (!/^\d{4}$/.test(formatted)) {
+        showToast(`Invalid ticket number "${formatted}". Must be a 4-digit code (0000-9999).`, 'error');
+        return false;
+      }
       if (takenSet.has(formatted)) {
         showToast(`Ticket #${formatted} is already taken in this draw! Please choose another 4-digit number.`, 'error');
         return false;
@@ -3496,42 +3674,90 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         return false;
       }
       seenInOrder.add(formatted);
+      formattedNumbers.push(formatted);
     }
 
-    const totalCost = event.ticketPrice * ticketNumbers.length;
+    const totalCost = event.ticketPrice * formattedNumbers.length;
     if (wallet.balance < totalCost) {
       showToast(`Insufficient USDT balance! Need ${totalCost.toFixed(2)} USDT, have ${wallet.balance.toFixed(2)} USDT. Deposit USDT to continue!`, 'error');
       return false;
     }
+
+    const canonicalNumbers = [...formattedNumbers].sort();
+    const attemptSignature = `${user.id}:${eventId}:${activeWalletAddr.toLowerCase()}:${canonicalNumbers.join(',')}`;
+
+    const existingAttempt =
+      activePurchaseAttemptRef.current?.userId === user.id
+        ? activePurchaseAttemptRef.current
+        : readPersistedPurchaseAttempt(user.id);
+
+    let attemptToUse = existingAttempt && existingAttempt.signature === attemptSignature ? existingAttempt : null;
+
+    // If a different unresolved uncertain/pending attempt exists, reconcile it with server BEFORE creating a new key
+    if (existingAttempt && existingAttempt.signature !== attemptSignature) {
+      const priorStatus = await verifyPendingPurchaseAttempt(user.id);
+      if (priorStatus === 'unavailable' || priorStatus === 'processing') {
+        showToast('A previous ticket purchase status is still verifying. Please reconnect or wait a moment before starting a new order.', 'info');
+        return false;
+      }
+    }
+
+    if (!attemptToUse) {
+      const generatedKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `tkt_idem_${crypto.randomUUID()}`
+          : `tkt_idem_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+      attemptToUse = {
+        idempotencyKey: generatedKey,
+        userId: user.id,
+        eventId,
+        walletAddress: activeWalletAddr,
+        ticketNumbers: canonicalNumbers,
+        signature: attemptSignature,
+        status: 'pending',
+        createdAt: Date.now()
+      };
+    }
+
+    writePersistedPurchaseAttempt({ ...attemptToUse, status: 'pending' });
+    const idempotencyKey = attemptToUse.idempotencyKey;
 
     isPurchasingTicketsRef.current = true;
 
     // Call Server-Authoritative Atomic PostgreSQL RPC Transaction
     try {
       const userDisplayName = profile?.username ? `@${profile.username}` : (user?.email?.split('@')[0] || 'LuckyPlayer');
-      const { data, error } = await supabase.rpc('buy_lottery_tickets_secure', {
+      let { data, error } = await supabase.rpc('buy_lottery_tickets_secure', {
         p_event_id: eventId,
-        p_ticket_numbers: ticketNumbers.map(n => String(n).padStart(4, '0')),
-        p_user_address: wallet.address,
-        p_username: userDisplayName
+        p_ticket_numbers: canonicalNumbers,
+        p_user_address: activeWalletAddr,
+        p_username: userDisplayName,
+        p_idempotency_key: idempotencyKey
       });
+
+      // Seamless PGRST202 fallback while 4-arg buy_lottery_tickets_secure is live prior to Unit B SQL deploy
+      if (error && (error.code === 'PGRST202' || String(error.message || '').includes('Could not find the function'))) {
+        const legacyRes = await supabase.rpc('buy_lottery_tickets_secure', {
+          p_event_id: eventId,
+          p_ticket_numbers: canonicalNumbers,
+          p_user_address: activeWalletAddr,
+          p_username: userDisplayName
+        });
+        data = legacyRes.data;
+        error = legacyRes.error;
+      }
 
       if (error) throw error;
 
       if (!data || !data.success) {
+        // Definitive server business/validation rejection -> clear attempt so corrected order gets a new key
+        clearPersistedPurchaseAttempt(user.id);
         showToast(data?.error || 'Failed to purchase lottery tickets', 'error');
         return false;
       }
 
-      // Update local wallet balance immediately from atomic server response
-      if (data.new_balance !== undefined) {
-        setWallet(prev => ({
-          ...prev,
-          balance: parseFloat(data.new_balance)
-        }));
-      }
+      clearPersistedPurchaseAttempt(user.id);
 
-      // Trigger celebratory confetti
       confetti({
         particleCount: 60,
         spread: 60,
@@ -3539,18 +3765,20 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         colors: ['#ffd700', '#f5c451', '#05d5aa']
       });
 
-      showToast(`Success! Purchased ${data.tickets_bought || ticketNumbers.length} ticket(s) for ${parseFloat(data.total_spent || totalCost).toFixed(2)} USDT!`, 'success');
-
-      // Refresh tickets, events, and ledger from database
-      await fetchTickets();
-      await fetchTakenTicketNumbers(eventId);
-      await refreshEvents();
-      await fetchWalletLedger();
+      await reconcileCompletedPurchaseUI(
+        data,
+        canonicalNumbers.length,
+        totalCost,
+        eventId,
+        Boolean(data.idempotent_replay || data.already_processed)
+      );
 
       return true;
     } catch (err) {
-      console.error('buyTickets RPC error:', err);
-      showToast('Error completing purchase: ' + (err.message || 'Server error'), 'error');
+      // Never mark lost-response / network errors as definitively failed; preserve key in localStorage for safe recovery
+      writePersistedPurchaseAttempt({ ...attemptToUse, status: 'uncertain' });
+      console.error('buyTickets uncertain RPC result (key preserved for recovery):', err);
+      showToast('Connection interrupted while confirming purchase. Your request is safely preserved — retry or refresh to verify without double charging.', 'info');
       return false;
     } finally {
       isPurchasingTicketsRef.current = false;
@@ -4574,6 +4802,8 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         fetchDeposits,
         cancelDeposit,
         buyTickets,
+        pendingPurchaseAttempt,
+        verifyPendingPurchaseAttempt,
         requestWithdrawal,
         executeDraw,
         adminCreateEvent,
