@@ -1662,19 +1662,18 @@ REVOKE UPDATE, DELETE, TRUNCATE, TRIGGER ON TABLE public.admin_audit_logs FROM a
 GRANT SELECT, INSERT ON TABLE public.admin_audit_logs TO authenticated;
 GRANT ALL ON TABLE public.admin_audit_logs TO service_role;
 
--- 5C. Harden _is_user_vip to prevent arbitrary user UUID VIP enumeration while preserving RLS
+-- 5C. Harden _is_user_vip & split lottery_events_select_policy without breaking internal referrer VIP checks
+--     (postgres-owned SECURITY DEFINER RPCs like buy_lottery_tickets_secure, process_referral_registration,
+--     and process_confirmed_deposit_secure pass v_referrer_id <> auth.uid() internally)
 CREATE OR REPLACE FUNCTION public._is_user_vip(p_user_id uuid)
 RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path TO 'public', 'auth', 'pg_temp'
+SET search_path TO 'public', 'pg_temp'
 AS $$
   SELECT CASE
-    WHEN p_user_id IS NULL
-      OR COALESCE(auth.role(), '') = 'anon'
-      OR (p_user_id IS DISTINCT FROM auth.uid() AND NOT public.is_admin())
-      THEN false
+    WHEN p_user_id IS NULL THEN false
     ELSE EXISTS (
       SELECT 1
       FROM public.profiles
@@ -1685,6 +1684,54 @@ AS $$
     )
   END;
 $$;
+
+REVOKE ALL ON FUNCTION public._is_user_vip(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._is_user_vip(uuid) TO service_role;
+
+DROP POLICY IF EXISTS "lottery_events_select_policy" ON public.lottery_events;
+DROP POLICY IF EXISTS "lottery_events_select_anon" ON public.lottery_events;
+DROP POLICY IF EXISTS "lottery_events_select_authenticated" ON public.lottery_events;
+
+CREATE POLICY "lottery_events_select_anon"
+  ON public.lottery_events
+  FOR SELECT
+  TO anon
+  USING (
+    COALESCE(is_deleted, false) = false
+    AND lower(COALESCE(status, ''::text)) <> ALL (ARRAY['draft'::text, 'scheduled'::text, 'deleted'::text])
+    AND (
+      published_at IS NOT NULL
+      OR lower(COALESCE(status, ''::text)) = ANY (ARRAY['active'::text, 'completed'::text, 'ended'::text, 'settled'::text, 'expired'::text, 'processing'::text, 'result_pending'::text])
+    )
+    AND lower(COALESCE(event_category, 'normal'::text)) <> 'vip'::text
+  );
+
+CREATE POLICY "lottery_events_select_authenticated"
+  ON public.lottery_events
+  FOR SELECT
+  TO authenticated
+  USING (
+    (SELECT public.is_admin())
+    OR (
+      COALESCE(is_deleted, false) = false
+      AND lower(COALESCE(status, ''::text)) <> ALL (ARRAY['draft'::text, 'scheduled'::text, 'deleted'::text])
+      AND (
+        published_at IS NOT NULL
+        OR lower(COALESCE(status, ''::text)) = ANY (ARRAY['active'::text, 'completed'::text, 'ended'::text, 'settled'::text, 'expired'::text, 'processing'::text, 'result_pending'::text])
+      )
+      AND (
+        lower(COALESCE(event_category, 'normal'::text)) <> 'vip'::text
+        OR EXISTS (
+          SELECT 1
+          FROM public.profiles pr
+          WHERE pr.id = (SELECT auth.uid())
+            AND COALESCE(pr.player_type, 'normal'::text) = 'vip'::text
+            AND COALESCE(pr.vip_status, 'inactive'::text) = 'active'::text
+            AND (pr.vip_expires_at IS NULL OR pr.vip_expires_at > clock_timestamp())
+        )
+      )
+    )
+  );
 
 -- 5D. Revoke unintended PUBLIC/anon/authenticated EXECUTE privileges on SECURITY DEFINER functions
 -- (Leaving 20261208 OTP functions untouched)
@@ -1717,6 +1764,9 @@ GRANT EXECUTE ON FUNCTION public.request_withdrawal_secure(numeric, text, text, 
 
 REVOKE ALL ON FUNCTION public.sync_my_vip_expiry_secure() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sync_my_vip_expiry_secure() TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.create_provably_fair_lottery_round(text, text, text, numeric, numeric, bigint, text, text, text, numeric, numeric, numeric, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_provably_fair_lottery_round(text, text, text, numeric, numeric, bigint, text, text, text, numeric, numeric, numeric, integer, text) TO service_role;
 
 -- ----------------------------------------------------------------------------
 -- 6. Performance Advisor Remediations

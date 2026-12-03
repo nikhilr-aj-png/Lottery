@@ -98,7 +98,7 @@ export default function TicketModal({ event, onClose }) {
   const hasEnoughBalance = wallet.balance >= totalCost && totalCost > 0;
   const isTimedOut = event.status === 'completed' || (event.drawTime && event.drawTime <= Date.now());
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     if (isTimedOut) {
       showToast('This lottery draw has timed out and is closed for purchases!', 'error');
       return;
@@ -109,7 +109,7 @@ export default function TicketModal({ event, onClose }) {
       return;
     }
     if (stagedTickets.length === 0) return;
-    const success = buyTickets(event.id, stagedTickets);
+    const success = await buyTickets(event.id, stagedTickets);
     if (success) {
       onClose();
     }
