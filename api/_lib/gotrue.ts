@@ -473,7 +473,7 @@ function wrapEarnFlowHtml(title: string, bodyHtml: string): string {
     '<html lang="en">',
     '<body style="margin:0;padding:24px;background:#0b1020;color:#e5e7eb;font-family:Arial,Helvetica,sans-serif;">',
     '<div style="max-width:520px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:12px;padding:28px;">',
-    '<p style="margin:0 0 8px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#f59e0b;font-weight:700;">EarnFlow VIP Protocol</p>',
+    '<p style="margin:0 0 8px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#f59e0b;font-weight:700;">EarnFlow</p>',
     `<h1 style="margin:0 0 16px;font-size:20px;color:#ffffff;">${escapeHtml(title)}</h1>`,
     bodyHtml,
     '<hr style="border:none;border-top:1px solid #1f2937;margin:24px 0 16px;" />',
