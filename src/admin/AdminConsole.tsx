@@ -67,10 +67,10 @@ import NotificationBroadcastCenter from './NotificationBroadcastCenter';
 
 interface AdminConsoleProps {
   onLogout?: () => void;
-  onSwitchToUserLobby?: () => void;
+  isSuperAdmin?: boolean;
 }
 
-export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminConsoleProps) {
+export default function AdminConsole({ onLogout, isSuperAdmin = false }: AdminConsoleProps) {
   const {
     user,
     profile,
@@ -177,12 +177,12 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
     setActiveAdminTab(tab);
     setIsMobileSidebarOpen(false);
     try {
-      let targetPath = '/admin';
-      if (tab === 'referrals') targetPath = '/admin/referrals';
-      else if (tab === 'spin-wheel') targetPath = '/admin/spin-wheel';
-      else if (tab === 'monthly-leaderboard') targetPath = '/admin/monthly-leaderboard';
-      else if (tab === 'notifications-broadcast') targetPath = '/admin/notifications';
-      else if (tab === 'settings') targetPath = '/admin/settings';
+      let targetPath = '/';
+      if (tab === 'referrals') targetPath = '/referrals';
+      else if (tab === 'spin-wheel') targetPath = '/spin-wheel';
+      else if (tab === 'monthly-leaderboard') targetPath = '/monthly-leaderboard';
+      else if (tab === 'notifications-broadcast') targetPath = '/notifications';
+      else if (tab === 'settings') targetPath = '/settings';
       window.history.replaceState(null, '', targetPath);
     } catch (e) { }
   };
@@ -545,6 +545,10 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   };
 
   const handleToggleRole = async (targetUser) => {
+    if (!isSuperAdmin) {
+      showToast('Only Super Admins can modify account roles.', 'error');
+      return;
+    }
     const nextRole = targetUser.role === 'super_admin' ? 'user' : 'super_admin';
     const confirmChange = window.confirm(`Change role of @${targetUser.username || targetUser.email} to '${nextRole}'?`);
     if (!confirmChange) return;
@@ -556,6 +560,10 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
   };
 
   const handleDeleteUser = async (targetUser) => {
+    if (!isSuperAdmin) {
+      showToast('Only Super Admins can permanently delete user accounts.', 'error');
+      return;
+    }
     const confirmDelete = window.confirm(`Are you sure you want to permanently delete @${targetUser.username || targetUser.email}? This action cannot be undone.`);
     if (!confirmDelete) return;
 
@@ -777,16 +785,14 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
 
   const activeNavMeta = adminNavItems.find((item) => item.isActive) || adminNavItems[0];
 
+  const userAppUrl =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_USER_APP_URL) ||
+    'https://earnflow.in';
+
   const handleOpenUserLobby = () => {
     pendingScrollResetRef.current = true;
     setIsMobileSidebarOpen(false);
-    if (onSwitchToUserLobby) {
-      onSwitchToUserLobby();
-    } else {
-      sessionStorage.setItem('earnflow_view_mode_user', 'true');
-      window.location.hash = '';
-      window.location.href = '/';
-    }
+    window.open(userAppUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -828,7 +834,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
                 EarnFlow<span className="text-amber-400">.In</span>
               </span>
               <span className="hidden md:inline-block text-[10px] font-mono-numbers px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
-                SUPER ADMIN
+                {isSuperAdmin ? 'SUPER ADMIN' : 'ADMIN'}
               </span>
             </div>
             <p className="text-[10px] text-[#9b8f7c] hidden lg:block truncate">
@@ -851,11 +857,11 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
             type="button"
             onClick={handleOpenUserLobby}
             className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-xs font-bold text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            title="Open Live Public User Platform"
-            aria-label="Open User Lobby"
+            title="Open Separate Public User Website in New Tab"
+            aria-label="Open Public User Website"
           >
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden md:inline whitespace-nowrap">User Lobby</span>
+            <span className="hidden md:inline whitespace-nowrap">User Site</span>
           </button>
 
           <button
@@ -952,7 +958,7 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
                 className="w-full px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-xs font-bold text-amber-300 border border-amber-500/30 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open User Lobby</span>
+                <span>Open User Site</span>
               </button>
               <button
                 type="button"
@@ -1590,23 +1596,27 @@ export default function AdminConsole({ onLogout, onSwitchToUserLobby }: AdminCon
                                       {isBlocked ? <UserCheck className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
                                     </button>
 
-                                    {/* Toggle Role */}
-                                    <button
-                                      onClick={() => handleToggleRole(u)}
-                                      className="p-1.5 rounded-lg bg-[#141924] hover:bg-[#1f2737] border border-[#272a31] text-[#ffd700] cursor-pointer"
-                                      title={isSuper ? 'Demote to User' : 'Promote to Super Admin'}
-                                    >
-                                      <Shield className="w-3.5 h-3.5" />
-                                    </button>
+                                    {isSuperAdmin && (
+                                      <>
+                                        {/* Toggle Role (Super Admin Only) */}
+                                        <button
+                                          onClick={() => handleToggleRole(u)}
+                                          className="p-1.5 rounded-lg bg-[#141924] hover:bg-[#1f2737] border border-[#272a31] text-[#ffd700] cursor-pointer"
+                                          title={isSuper ? 'Demote to User' : 'Promote to Super Admin'}
+                                        >
+                                          <Shield className="w-3.5 h-3.5" />
+                                        </button>
 
-                                    {/* Delete User */}
-                                    <button
-                                      onClick={() => handleDeleteUser(u)}
-                                      className="p-1.5 rounded-lg bg-red-950/30 hover:bg-red-950/80 border border-red-500/30 text-red-400 cursor-pointer"
-                                      title="Delete User"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+                                        {/* Delete User (Super Admin Only) */}
+                                        <button
+                                          onClick={() => handleDeleteUser(u)}
+                                          className="p-1.5 rounded-lg bg-red-950/30 hover:bg-red-950/80 border border-red-500/30 text-red-400 cursor-pointer"
+                                          title="Delete User"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    )}
                                   </div>
                                 </td>
                               </tr>

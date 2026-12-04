@@ -30,11 +30,10 @@ import {
 } from 'lucide-react';
 
 interface ProfileViewProps {
-  onSwitchToAdmin?: () => void;
   onBackToHome?: () => void;
 }
 
-export default function ProfileView({ onSwitchToAdmin, onBackToHome }: ProfileViewProps) {
+export default function ProfileView({ onBackToHome }: ProfileViewProps) {
   const {
     user,
     profile,
@@ -202,39 +201,8 @@ export default function ProfileView({ onSwitchToAdmin, onBackToHome }: ProfileVi
     <div className="w-full max-w-7xl 2xl:max-w-[1600px] 3xl:max-w-[1800px] 4k:max-w-[2000px] mx-auto px-2.5 xs:px-4 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-8 animate-in fade-in duration-200">
 
 
-      {/* Super Admin Console Access Banner (if super_admin) */}
-      {profile?.role === 'super_admin' && (
-        <div className="bg-gradient-to-r from-amber-500/15 via-[#1a2130] to-[#141924] border border-amber-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl shadow-amber-500/5">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/40 shrink-0">
-              <Lock className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-display font-bold text-sm sm:text-base text-white uppercase tracking-wider">
-                  Super Admin Console Access
-                </h3>
-                <span className="text-[10px] font-mono-numbers px-2 py-0.5 rounded bg-amber-500/25 text-amber-300 font-bold border border-amber-500/40">
-                  Full Control
-                </span>
-              </div>
-              <p className="text-xs text-[#9b8f7c] mt-0.5">
-                Launch new event pools, draw winning numbers, manage users & disburse 24h payout queues.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onSwitchToAdmin}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl btn-gold text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md shrink-0"
-          >
-            <Lock className="w-4 h-4" />
-            <span>Launch Admin Console</span>
-          </button>
-        </div>
-      )}
-
       {/* VIP Membership Status & Entry Card -> Navigates to Dedicated VIP Membership Page */}
-      {profile?.role !== 'super_admin' && (() => {
+      {(() => {
         const vipExpiresAtMs = profile?.vip_expires_at ? new Date(profile.vip_expires_at).getTime() : null;
         const vipActivatedAtMs = profile?.vip_activated_at ? new Date(profile.vip_activated_at).getTime() : null;
         const remainingMs = vipExpiresAtMs ? Math.max(0, vipExpiresAtMs - vipNowTick) : 0;
@@ -422,7 +390,7 @@ export default function ProfileView({ onSwitchToAdmin, onBackToHome }: ProfileVi
             </div>
           </div>
           <div className="font-display font-extrabold text-xl sm:text-2xl text-white">
-            {profile?.role === 'super_admin' ? 'Super Admin' : isVipMember ? 'VIP Player' : 'Normal Player'}
+            {isVipMember ? 'VIP Player' : 'Normal Player'}
           </div>
           <p className="text-[10px] text-[#9b8f7c] mt-2.5 pt-2 border-t border-[#1b2230] font-mono-numbers">
             {user?.email || 'Authenticated Player'}

@@ -98,7 +98,8 @@ export const SAFE_LOTTERY_EVENT_COLUMNS = [
 const LotteryContext = createContext<any>(null);
 
 // All events, tickets, withdrawals, and wallet states are 100% dynamic and database-driven via Supabase
-export function LotteryProvider({ children }: { children: ReactNode }) {
+export function LotteryProvider({ children, appMode = 'user' }: { children: ReactNode; appMode?: 'user' | 'admin' }) {
+  const isAdminApp = appMode === 'admin';
   // Wallet State - Loaded strictly from Supabase lottery_wallets when authenticated
   const [wallet, setWallet] = useState({
     address: '',
@@ -408,7 +409,14 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const assertAdminApp = () => {
+    if (!isAdminApp) {
+      throw new Error('Admin operations are disabled in the User App.');
+    }
+  };
+
   const adminToggleGame = async (gameId: string, enabled: boolean) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { error } = await supabase
         .from('game_configurations')
@@ -431,6 +439,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminDeleteGame = async (gameId: string) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { error } = await supabase
         .from('game_configurations')
@@ -453,6 +462,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminUpdateGameConfig = async (gameId: string, updates: any) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const dbUpdates: any = { updated_at: new Date().toISOString() };
       if (updates.minStakeFC !== undefined) dbUpdates.min_stake_fc = Number(updates.minStakeFC);
@@ -491,6 +501,10 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   const eventsFetchSeqRef = React.useRef<number>(0);
 
   const refreshAdminEventSecrets = async () => {
+    if (!isAdminApp) {
+      setAdminEventSecrets({});
+      return;
+    }
     const role = String(profile?.role || '').toLowerCase();
     if (!user?.id || !['admin', 'super_admin'].includes(role)) {
       setAdminEventSecrets({});
@@ -999,42 +1013,49 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Admin Notification & Broadcast Center RPC wrappers (database-enforced is_admin())
   const adminGetBroadcasts = async () => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_get_broadcasts');
     if (error) throw error;
     return data;
   };
 
   const adminSaveBroadcast = async (payload: Record<string, any>) => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_save_broadcast', { p_payload: payload });
     if (error) throw error;
     return data;
   };
 
   const adminSendBroadcast = async (broadcastId: string) => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_send_broadcast', { p_broadcast_id: broadcastId });
     if (error) throw error;
     return data;
   };
 
   const adminDeleteBroadcast = async (broadcastId: string) => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_delete_broadcast', { p_broadcast_id: broadcastId });
     if (error) throw error;
     return data;
   };
 
   const adminGetBroadcastThreads = async (broadcastId: string) => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_get_broadcast_threads', { p_broadcast_id: broadcastId });
     if (error) throw error;
     return data;
   };
 
   const adminGetThreadMessages = async (threadId: string) => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_get_thread_messages', { p_thread_id: threadId });
     if (error) throw error;
     return data;
   };
 
   const adminReplyBroadcastThread = async (threadId: string, body: string) => {
+    assertAdminApp();
     const { data, error } = await supabase.rpc('admin_reply_broadcast_thread', {
       p_thread_id: threadId,
       p_body: body
@@ -1155,6 +1176,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Admin Reward & Streak Management RPCs
   const adminUpdateRewardSettings = async (bonusSettings, checkinSettings) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { data, error } = await supabase.rpc('admin_update_reward_settings', {
         p_bonus_settings: bonusSettings,
@@ -1171,6 +1193,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminGetRewardsAnalytics = async () => {
+    if (!isAdminApp) return null;
     try {
       const { data, error } = await supabase.rpc('admin_get_rewards_analytics');
       if (error) throw error;
@@ -1589,6 +1612,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Update platform settings from Admin Console
   const adminUpdatePlatformSettings = async (newSettings: any) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       // Referral settings updates go exclusively through server-authoritative validated RPC with audit log
       if (newSettings.referralSettings && Object.keys(newSettings).length === 1) {
@@ -2575,8 +2599,6 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
       effectivePath === '/' ||
       effectivePath === '/index.html' ||
       effectivePath === '/lotteries' ||
-      effectivePath === '/admin' ||
-      effectivePath.startsWith('/admin/') ||
       effectivePath === '/lottery' ||
       effectivePath === '/four-digit-lottery' ||
       /^\/games?\/(?:four-digit-lottery|lottery|4-digit-lottery)(?:\/[^\/]+)?$/.test(effectivePath)
@@ -3050,8 +3072,13 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   const isAdminUserRef = React.useRef<boolean>(false);
 
-  // Load admin-only event secrets strictly for authenticated admin/super_admin accounts
+  // Load admin-only event secrets strictly inside the isolated Admin App for authenticated admin/super_admin accounts
   useEffect(() => {
+    if (!isAdminApp) {
+      isAdminUserRef.current = false;
+      setAdminEventSecrets({});
+      return;
+    }
     const role = String(profile?.role || '').toLowerCase();
     const isAdm = Boolean(user?.id && ['admin', 'super_admin'].includes(role));
     isAdminUserRef.current = isAdm;
@@ -3060,7 +3087,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     } else {
       setAdminEventSecrets({});
     }
-  }, [user?.id, profile?.role]);
+  }, [isAdminApp, user?.id, profile?.role]);
 
   // Bind single stable Realtime lottery_events channel with authenticated JWT once auth settles
   useEffect(() => {
@@ -3348,10 +3375,10 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     };
   }, [authLoading, user?.id]);
 
-  // Dedicated Admin-Only Realtime Sync (only opened for authenticated super_admin accounts)
-  const isSuperAdmin = profile?.role === 'super_admin';
+  // Dedicated Admin-Only Realtime Sync (only opened inside isolated Admin App for authenticated admin/super_admin accounts)
+  const isAdminOrSuper = ['admin', 'super_admin'].includes(String(profile?.role || '').toLowerCase());
   useEffect(() => {
-    if (authLoading || !user?.id || !isSuperAdmin) return;
+    if (!isAdminApp || authLoading || !user?.id || !isAdminOrSuper) return;
 
     const adminChannel = supabase
       .channel(`realtime:admin_hub:${user.id}`)
@@ -3372,7 +3399,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     return () => {
       supabase.removeChannel(adminChannel);
     };
-  }, [authLoading, user?.id, isSuperAdmin]);
+  }, [isAdminApp, authLoading, user?.id, isAdminOrSuper]);
 
   const showToast = (message, type = 'success') => {
     setToastMessage({ message, type, id: Date.now() });
@@ -3878,6 +3905,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Authoritative Server-Side Finalization (Atomic & Idempotent — zero client simulation fallback)
   const executeDraw = async (eventId: string, specifiedWinningDigits: any = null, customWinnerCount: any = null, winningCodesList: any = null) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     const event = events.find(e => e.id === eventId);
     if (!event) return { success: false, error: 'Event not found' };
 
@@ -3979,6 +4007,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   executeDrawRef.current = executeDraw;
 
   const adminFinalizeMonthlyLeaderboard = async (monthKey: string, forceEarly: boolean = false) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { data, error } = await supabase.rpc('finalize_monthly_leaderboard_competition', {
         p_month_key: monthKey,
@@ -4010,6 +4039,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
 
   const adminApproveWithdrawal = async (orderId: string) => {
+    if (!isAdminApp) return;
     try {
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('admin_process_withdrawal_secure', {
         p_order_id: orderId,
@@ -4032,6 +4062,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminRejectWithdrawal = async (orderId: string) => {
+    if (!isAdminApp) return;
     const order = withdrawals.find(w => w.id === orderId);
     try {
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('admin_process_withdrawal_secure', {
@@ -4055,6 +4086,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
 
   const adminFetchAllUsers = async () => {
+    if (!isAdminApp) return [];
     try {
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('admin_get_users_with_wallets');
       if (!rpcErr && rpcRes?.success && Array.isArray(rpcRes.users)) {
@@ -4079,6 +4111,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     reason: string = 'admin_balance_adjustment',
     idempotencyKey?: string
   ) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('admin_adjust_user_wallet_secure', {
         p_target_user_id: targetUserId,
@@ -4193,6 +4226,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminToggleUserStatus = async (userId, currentStatus) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     const nextStatus = currentStatus === 'blocked' ? 'active' : 'blocked';
     try {
       const { error } = await supabase
@@ -4210,6 +4244,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminUpdateUserRole = async (userId, newRole) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { error } = await supabase
         .from('profiles')
@@ -4226,6 +4261,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminDeleteUser = async (userId) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { error } = await supabase
         .from('profiles')
@@ -4242,6 +4278,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminCreateEvent = async (eventData: any) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const now = Date.now();
       // Calculate duration from hours & minutes
@@ -4468,6 +4505,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
   };
 
   const adminDeleteEvent = async (eventId: string, forceCancel: boolean = false, reason: string | null = null) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { data, error } = await supabase.rpc('admin_delete_event_secure', {
         p_event_id: eventId,
@@ -4500,6 +4538,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Save Winning Digits Configuration ONLY (Never marks event Completed or starts 1h visibility timer)
   const adminUpdateEventWinnerConfig = async (eventId: string, configData: any) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const event = events.find(e => e.id === eventId);
       if (!event) throw new Error('Event not found: ' + eventId);
@@ -4557,6 +4596,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Pause / Resume an event with documented reason (Part 3)
   const adminPauseEvent = async (eventId: string, isPaused: boolean, reason: string = '') => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { data, error } = await supabase.rpc('admin_set_event_pause_secure', {
         p_event_id: eventId,
@@ -4580,6 +4620,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // General event edits (strictly preserves saved winning digits & finalization timestamps)
   const adminUpdateEvent = async (eventId: string, updateData: any) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const sanitized = { ...(updateData || {}) };
       delete sanitized.winning_digits;
@@ -4615,6 +4656,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
     newScheduledAtIso: string | null = null,
     updates: any = null
   ) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       const { data, error } = await supabase.rpc('admin_manage_scheduled_event_secure', {
         p_event_id: eventId,
@@ -4703,6 +4745,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Admin update ticket status ('pending' | 'replied' | 'resolved')
   const adminUpdateTicketStatus = async (ticketId, nextStatus, replyMessage = null) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       setSupportTickets(prev => prev.map(t => t.id === ticketId ? { ...t, status: nextStatus, adminReply: replyMessage || t.adminReply } : t));
       const updatePayload: Record<string, any> = { status: nextStatus, updated_at: new Date().toISOString() };
@@ -4726,6 +4769,7 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
 
   // Admin delete ticket
   const adminDeleteTicket = async (ticketId) => {
+    if (!isAdminApp) return { success: false, error: 'Admin operations are disabled in the User App.' };
     try {
       setSupportTickets(prev => prev.filter(t => t.id !== ticketId));
       await supabase.from('support_tickets').delete().eq('id', ticketId);

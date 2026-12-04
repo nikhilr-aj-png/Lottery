@@ -1,21 +1,24 @@
 import React, { useState } from 'react';
 import { useLottery } from '../context/LotteryContext';
 import { supabase } from '../lib/supabase';
-import { Lock, AlertCircle, ArrowRight, Mail, Loader2, ShieldCheck } from 'lucide-react';
+import { Lock, AlertCircle, ArrowRight, Mail, Loader2, ShieldCheck, ExternalLink } from 'lucide-react';
 
 interface AdminAuthGateProps {
   onAuthenticated: () => void;
-  onCancel?: () => void;
 }
 
-export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGateProps) {
+export default function AdminAuthGate({ onAuthenticated }: AdminAuthGateProps) {
   const { loginWithEmail, logout } = useLottery();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Server-authoritative Super Admin Login via Supabase Auth + is_super_admin() RPC
+  const userAppUrl =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_USER_APP_URL) ||
+    'https://earnflow.in';
+
+  // Server-authoritative Admin & Super Admin Login via Supabase Auth + is_admin()/is_super_admin() RPCs
   const handleAccountLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -25,10 +28,14 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
       const res = await loginWithEmail(email.trim(), password);
       if (res.error) throw res.error;
 
-      const { data: isSuperAdmin, error: rpcErr } = await supabase.rpc('is_super_admin');
-      if (rpcErr || isSuperAdmin !== true) {
+      const [{ data: isAdmin, error: admErr }, { data: isSuperAdmin, error: supErr }] = await Promise.all([
+        supabase.rpc('is_admin'),
+        supabase.rpc('is_super_admin')
+      ]);
+
+      if ((admErr || isAdmin !== true) && (supErr || isSuperAdmin !== true)) {
         await logout();
-        setError('Access Denied: Server verification confirmed this account does not hold super_admin authorization.');
+        setError('Access Denied: Server verification confirmed this account does not hold Admin or Super Admin authorization.');
         return;
       }
 
@@ -50,18 +57,18 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
             <Lock className="w-6 h-6 xs:w-7 xs:h-7" />
           </div>
           <span className="text-[9px] xs:text-[10px] font-mono-numbers px-2 py-0.5 xs:px-2.5 xs:py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30 uppercase font-bold tracking-wider">
-            Super Admin Access Only
+            Authorized Admins &amp; Super Admins Only
           </span>
           <h1 className="font-display font-black text-lg xs:text-xl sm:text-2xl text-white mt-2">
-            EarnFlow.in Back-End
+            EarnFlow Admin Console
           </h1>
           <p className="text-xs text-[#9b8f7c] mt-1">
-            Server-Verified Super Admin Governance Console
+            Isolated Server-Verified Governance Application
           </p>
         </div>
 
         {error && (
-          <div className="mb-5 p-3 rounded-xl bg-red-950/40 border border-red-500/40 text-red-300 text-xs flex items-center gap-2">
+          <div role="alert" className="mb-5 p-3 rounded-xl bg-red-950/40 border border-red-500/40 text-red-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
             <span>{error}</span>
           </div>
@@ -70,7 +77,7 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
         <form onSubmit={handleAccountLogin} className="space-y-3.5">
           <div>
             <label className="block text-xs text-[#9b8f7c] font-semibold mb-1">
-              Super Admin Email:
+              Administrator Email:
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -106,6 +113,7 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <span>
               Authorization requires an authenticated Supabase session verified server-side via{' '}
+              <code className="text-emerald-400 font-bold">is_admin()</code> /{' '}
               <code className="text-emerald-400 font-bold">is_super_admin()</code>.
             </span>
           </div>
@@ -119,7 +127,7 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <>
-                <span>Sign In as Super Admin</span>
+                <span>Sign In to Admin Console</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -128,16 +136,13 @@ export default function AdminAuthGate({ onAuthenticated, onCancel }: AdminAuthGa
 
         <div className="mt-6 pt-4 border-t border-[#1f2737] text-center">
           <a
-            href="/"
-            onClick={(e) => {
-              if (onCancel) {
-                e.preventDefault();
-                onCancel();
-              }
-            }}
-            className="text-xs text-[#9b8f7c] hover:text-white transition-colors cursor-pointer"
+            href={userAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs text-[#9b8f7c] hover:text-white transition-colors"
           >
-            ← Return to Public User Lobby
+            <span>Open Public User Website</span>
+            <ExternalLink className="w-3 h-3" />
           </a>
         </div>
       </div>

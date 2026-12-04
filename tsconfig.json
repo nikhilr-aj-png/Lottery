@@ -28,6 +28,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "vite.config.ts", "api"],
+  "include": ["src", "admin", "vite.config.ts", "vite.admin.config.ts", "api"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

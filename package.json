@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:admin": "vite --config vite.admin.config.ts",
     "build": "vite build",
+    "build:admin": "vite build --config vite.admin.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
-    "test": "node --test scripts/verify_email_policy_and_gateway.mjs scripts/verify_auth_email_change_guard.mjs scripts/verify_email_outbox_implementation.mjs scripts/verify_historical_lottery_preservation.mjs scripts/verify_notification_broadcast_center.mjs scripts/verify_security_remediation_20261214.mjs",
-    "preview": "vite preview"
+    "test": "node --test scripts/verify_email_policy_and_gateway.mjs scripts/verify_auth_email_change_guard.mjs scripts/verify_email_outbox_implementation.mjs scripts/verify_historical_lottery_preservation.mjs scripts/verify_notification_broadcast_center.mjs scripts/verify_security_remediation_20261214.mjs scripts/verify_app_separation.mjs",
+    "preview": "vite preview",
+    "preview:admin": "vite preview --config vite.admin.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

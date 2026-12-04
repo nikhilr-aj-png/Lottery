@@ -33,7 +33,6 @@ import FaqPage from './pages/FaqPage';
 import HowItWorksPage from './pages/HowItWorksPage';
 import LotteryRulesPage from './pages/LotteryRulesPage';
 import PromotionPage from './pages/PromotionPage';
-import AdminPortal from './admin/AdminPortal';
 import GamePage from './pages/GamePage';
 import { getGameById } from './engine';
 import { PwaProvider, usePwa } from './context/PwaContext';
@@ -380,20 +379,18 @@ function LotteryAppContent() {
     if (gr) {
       setActiveGameId(null);
     }
-    if (path.startsWith('/admin')) {
-      setIsAdminRoute(true);
-      setIsViewingUserLobby(false);
-    } else {
-      setIsAdminRoute(false);
-    }
-
-    const onTx = isTransactionHistoryRoute(path);
-    setIsTransactionRoute(onTx);
     const clean = path.toLowerCase().split('?')[0].split('#')[0].replace(/\/+$/, '');
     const queryStr = path.includes('?') ? path.split('?')[1].split('#')[0] : '';
     const queryTab = new URLSearchParams(queryStr).get('tab')?.toLowerCase() || '';
 
-    if (onTx) {
+    const onTx = isTransactionHistoryRoute(path);
+    setIsTransactionRoute(onTx);
+
+    if (clean === '/admin' || clean.startsWith('/admin/')) {
+      setIsNotificationsOpen(false);
+      setActiveTab('not-found', false);
+      document.title = '404 Page Not Found · EarnFlow.in';
+    } else if (onTx) {
       setActiveTab('transactions', false);
       document.title = 'Transaction History · EarnFlow.in';
     } else if (clean === '/leaderboard' || ((clean === '' || clean === '/') && queryTab === 'leaderboard')) {
@@ -467,7 +464,6 @@ function LotteryAppContent() {
   const handleGoHome = () => {
     setIsTransactionRoute(false);
     setCurrentGameRoute(null);
-    setIsAdminRoute(false);
     setActiveGameId(null);
     setActiveTab('lotteries', false);
     navigate('/');
@@ -518,50 +514,10 @@ function LotteryAppContent() {
     navigate(targetUrl);
   };
 
-  // Dedicated check for isolated Admin Route
-  const [isAdminRoute, setIsAdminRoute] = useState(() => {
-    return window.location.pathname.startsWith('/admin') ||
-      window.location.hash === '#admin' ||
-      window.location.search.includes('admin=true');
-  });
-
-  const [isViewingUserLobby, setIsViewingUserLobby] = useState(() => {
-    if (window.location.pathname.startsWith('/admin') || window.location.hash === '#admin' || window.location.search.includes('admin=true')) {
-      return false;
-    }
-    return sessionStorage.getItem('earnflow_view_mode_user') === 'true';
-  });
-
-  const switchToUserLobby = () => {
-    setIsMobileSidebarOpen(false);
-    sessionStorage.setItem('earnflow_view_mode_user', 'true');
-    setIsViewingUserLobby(true);
-    setIsAdminRoute(false);
-    navigate('/');
-  };
-
-  const switchToAdminConsole = () => {
-    setIsMobileSidebarOpen(false);
-    sessionStorage.removeItem('earnflow_view_mode_user');
-    setIsViewingUserLobby(false);
-    setIsAdminRoute(true);
-    navigate('/admin');
-  };
-
   useEffect(() => {
     const handleLocationChange = () => {
       pendingScrollResetRef.current = false;
       setIsMobileSidebarOpen(false);
-      const onAdmin = window.location.pathname.startsWith('/admin') ||
-        window.location.hash === '#admin' ||
-        window.location.search.includes('admin=true');
-      setIsAdminRoute(onAdmin);
-      if (onAdmin) {
-        setIsViewingUserLobby(false);
-      } else {
-        const userMode = sessionStorage.getItem('earnflow_view_mode_user') === 'true';
-        setIsViewingUserLobby(userMode);
-      }
 
       // Capture optional referral query parameter
       const search = new URLSearchParams(window.location.search || '');
@@ -662,9 +618,9 @@ function LotteryAppContent() {
         } else {
           setActiveTab('lotteries', false);
         }
-      } else if (gr || onAdmin) {
+      } else if (gr) {
         setIsNotificationsOpen(false);
-        if (gr) setActiveTab('lotteries', false);
+        setActiveTab('lotteries', false);
       } else {
         setIsNotificationsOpen(false);
         setActiveTab('not-found', false);
@@ -706,7 +662,7 @@ function LotteryAppContent() {
     if (user) {
       wasAuthenticatedRef.current = true;
 
-      if (pendingAuthRedirect && !isAdminView) {
+      if (pendingAuthRedirect) {
         const target = pendingAuthRedirect;
         clearPendingAuthRedirect();
 
@@ -726,7 +682,7 @@ function LotteryAppContent() {
     const justLoggedOut = wasAuthenticatedRef.current;
     wasAuthenticatedRef.current = false;
 
-    if (onProtectedRoute && !isAdminRoute) {
+    if (onProtectedRoute) {
       if (!justLoggedOut) {
         if (currentGameRoute) {
           requireAuth(
@@ -764,7 +720,7 @@ function LotteryAppContent() {
         } catch { }
       }
     }
-  }, [authLoading, user, activeTab, currentGameRoute, isTransactionRoute, isNotificationsOpen, pendingAuthRedirect, isAdminRoute]);
+  }, [authLoading, user, activeTab, currentGameRoute, isTransactionRoute, isNotificationsOpen, pendingAuthRedirect]);
 
   // Active events strictly filters out any pool whose draw time has expired
   const activeEvents = useMemo(() => {
@@ -786,12 +742,11 @@ function LotteryAppContent() {
   }, [selectedEventForModal, events]);
 
   // Dedicated game room route state (any /games/... or /lottery route renders the single-screen Game Room)
-  const isAdminView = (profile?.role === 'super_admin' && !isViewingUserLobby) || isAdminRoute;
-  const isInGameRoom = Boolean(currentGameRoute) && !isAdminView;
+  const isInGameRoom = Boolean(currentGameRoute);
 
   // Keep SEO title, meta description, and canonical link synced across SPA routes
   useEffect(() => {
-    if (typeof document === 'undefined' || isAdminView) return;
+    if (typeof document === 'undefined') return;
     const seoMap: Record<string, { title: string; desc: string; canonicalPath: string }> = {
       'lotteries': {
         title: 'EarnFlow - Four Digit Lottery | Online USDT 4-Digit Lucky Draw',
@@ -867,7 +822,7 @@ function LotteryAppContent() {
       const canonEl = document.querySelector('link[rel="canonical"]');
       if (canonEl) canonEl.setAttribute('href', `https://earnflow.in${meta.canonicalPath}`);
     }
-  }, [activeTab, isAdminView]);
+  }, [activeTab]);
 
   // Ensure native fullscreen exits cleanly whenever user leaves the Game Room
   useEffect(() => {
@@ -898,51 +853,6 @@ function LotteryAppContent() {
     window.addEventListener('keydown', handleEscapeKey);
     return () => window.removeEventListener('keydown', handleEscapeKey);
   }, [isInGameRoom, isNotificationsOpen, isMobileSidebarOpen, isRulesModalOpen, selectedEventForModal]);
-
-  // 1. DATABASE ROLE & ROUTE CHECK:
-  // If user has role 'super_admin' and is on /admin or hasn't selected User Lobby mode:
-  if (isAdminView) {
-    // If logged in as normal user (not super_admin), strictly block access to admin route
-    if (user && profile && profile.role !== 'super_admin') {
-      return (
-        <div className="min-h-screen bg-[#07090d] flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#0d1117] border border-red-500/40 rounded-3xl p-6 sm:p-8 text-center shadow-2xl relative z-10">
-            <div className="w-14 h-14 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center mx-auto mb-3 text-red-400">
-              <ShieldAlert className="w-7 h-7" />
-            </div>
-            <span className="text-[10px] font-mono-numbers px-2.5 py-1 rounded bg-red-500/10 text-red-400 border border-red-500/30 uppercase font-bold tracking-wider">
-              403 Forbidden
-            </span>
-            <h1 className="font-display font-bold text-xl text-white mt-3">
-              Access Denied
-            </h1>
-            <p className="text-xs text-[#9b8f7c] mt-2 leading-relaxed">
-              Your account (<strong className="text-white">@{profile.username || user.email}</strong>) has role <span className="font-mono text-amber-400">'{profile.role || 'user'}'</span>.
-            </p>
-            <p className="text-xs text-red-300 mt-2 font-medium">
-              Only database accounts with role 'super_admin' can access the Admin Panel.
-            </p>
-            <div className="mt-6 flex flex-col gap-2">
-              <button
-                onClick={switchToUserLobby}
-                className="w-full py-2.5 rounded-xl btn-gold text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md"
-              >
-                Return to User Panel
-              </button>
-              <button
-                onClick={logout}
-                className="w-full py-2.5 rounded-xl bg-[#141924] hover:bg-[#1a2130] text-xs text-red-400 font-medium cursor-pointer transition-colors"
-              >
-                Sign Out & Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return <AdminPortal onSwitchToUserLobby={switchToUserLobby} />;
-  }
 
   // Prevent flashing protected route UI while initial Supabase session restores
   if (authLoading && (Boolean(currentGameRoute) || isTransactionRoute || PROTECTED_TABS.has(activeTab))) {
@@ -1108,7 +1018,6 @@ function LotteryAppContent() {
                 {/* VIEW 5: PLAYER PROFILE FULL SCREEN PAGE */}
                 {activeTab === 'profile' && (user ? (
                   <ProfileView
-                    onSwitchToAdmin={switchToAdminConsole}
                     onBackToHome={() => setActiveTab('lotteries')}
                   />
                 ) : (
@@ -1331,7 +1240,7 @@ export default function App() {
   return (
     <GlobalErrorBoundary>
       <PwaProvider>
-        <LotteryProvider>
+        <LotteryProvider appMode="user">
           <LotteryAppContent />
         </LotteryProvider>
       </PwaProvider>
