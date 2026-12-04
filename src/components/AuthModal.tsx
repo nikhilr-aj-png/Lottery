@@ -2,10 +2,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLottery } from '../context/LotteryContext';
 import {
   OTP_COOLDOWN_SECONDS,
+  clearOtpCooldown,
   getRemainingOtpCooldown,
   normalizeAuthEmail,
   setOtpCooldown,
   validateOtpRecipientEmail,
+  validateSignupPassword,
 } from '../utils/authEmailGuard';
 import { 
   X, 
@@ -169,20 +171,21 @@ function AuthModalContent() {
       return;
     }
 
-    const validCharsRegex = /^[a-zA-Z0-9_@]+$/;
-    if (!validCharsRegex.test(val)) {
+    const strippedVal = val.trim().replace(/^@\s*/, '').trim();
+    const validCharsRegex = /^[a-zA-Z0-9_]+$/;
+    if (!strippedVal || !validCharsRegex.test(strippedVal)) {
       setUsernameStatus('invalid');
-      setUsernameMsg('Only letters (a-z, A-Z), numbers (0-9), underscore (_), and @ are allowed');
+      setUsernameMsg('Only letters (a-z, A-Z), numbers (0-9), and underscore (_) are allowed');
       return;
     }
 
-    if (val.length < 3) {
+    if (strippedVal.length < 3) {
       setUsernameStatus('invalid');
       setUsernameMsg('User ID must be at least 3 characters');
       return;
     }
 
-    if (val.length > 20) {
+    if (strippedVal.length > 20) {
       setUsernameStatus('invalid');
       setUsernameMsg('User ID cannot exceed 20 characters');
       return;
@@ -258,15 +261,16 @@ function AuthModalContent() {
     }
     const cleanEmail = emailValidation.cleanEmail;
 
+    const passwordErr = validateSignupPassword(signupPassword);
+    if (passwordErr) {
+      setErrorMsg(passwordErr);
+      return;
+    }
+
     const remainingWait = getRemainingOtpCooldown('signup', cleanEmail);
     if (remainingWait > 0) {
       setCountdown(remainingWait);
       setErrorMsg(`Please wait ${remainingWait} seconds before requesting another verification code.`);
-      return;
-    }
-
-    if (signupPassword.length < 8) {
-      setErrorMsg('Password must be at least 8 characters long.');
       return;
     }
 
@@ -279,16 +283,24 @@ function AuthModalContent() {
         if (retrySecs > 0) {
           setOtpCooldown('signup', retrySecs, cleanEmail);
           setCountdown(retrySecs);
+        } else {
+          clearOtpCooldown('signup', cleanEmail);
+          setCountdown(0);
         }
         throw res.error;
       }
 
       if (res.data?.user?.identities && res.data.user.identities.length === 0) {
+        clearOtpCooldown('signup', cleanEmail);
+        setCountdown(0);
         setErrorMsg('This email is already registered. Please click "Sign In" or "Continue with Google".');
         return;
       }
 
-      const nextCooldown = Number(res.retryAfterSeconds || OTP_COOLDOWN_SECONDS);
+      const nextCooldown =
+        typeof res.retryAfterSeconds === 'number' && res.retryAfterSeconds > 0
+          ? res.retryAfterSeconds
+          : OTP_COOLDOWN_SECONDS;
       setOtpCooldown('signup', nextCooldown, cleanEmail);
       setSignupOtpCode('');
       setSignupStep(2);
@@ -430,8 +442,9 @@ function AuthModalContent() {
       setErrorMsg('Please enter the 6-digit verification code.');
       return;
     }
-    if (!newPassword || newPassword.length < 8) {
-      setErrorMsg('New password must be at least 8 characters long.');
+    const newPwdErr = validateSignupPassword(newPassword);
+    if (newPwdErr) {
+      setErrorMsg(newPwdErr);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -978,7 +991,10 @@ function AuthModalContent() {
                       autoComplete="email"
                       data-testid="auth-signup-email"
                       value={signupEmail}
-                      onChange={(e) => setSignupEmail(e.target.value)}
+                      onChange={(e) => {
+                        setSignupEmail(e.target.value);
+                        if (errorMsg) setErrorMsg('');
+                      }}
                       placeholder="name@example.com"
                       className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-3 py-2 text-xs text-white outline-none transition-colors"
                       required
@@ -1062,7 +1078,10 @@ function AuthModalContent() {
                         autoComplete="new-password"
                         data-testid="auth-signup-password"
                         value={signupPassword}
-                        onChange={(e) => setSignupPassword(e.target.value)}
+                        onChange={(e) => {
+                          setSignupPassword(e.target.value);
+                          if (errorMsg) setErrorMsg('');
+                        }}
                         placeholder="••••••••"
                         minLength={8}
                         className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-10 py-2 text-xs text-white outline-none transition-colors"

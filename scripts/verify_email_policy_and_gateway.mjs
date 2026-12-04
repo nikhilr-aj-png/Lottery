@@ -15,7 +15,11 @@ import {
   validateOtpRecipientEmail,
   validateOutboundEmailRecipient,
   validatePlatformSupportEmail,
+  validateSignupPassword,
   createOtpIdempotencyKey,
+  getRemainingOtpCooldown,
+  setOtpCooldown,
+  clearOtpCooldown,
 } from '../src/utils/authEmailGuard.ts';
 
 function mirrorSqlValidateRecipientEmail(rawEmail) {
@@ -375,4 +379,48 @@ test('13 & Static Policy Checks: Single Gmail identity, Support/Admin mailto & n
   assert.ok(mig20261210.includes('enforce_support_ticket_email_policy'));
   assert.ok(mig20261210.includes('enforce_platform_support_email_policy'));
   assert.ok(mig20261210.includes("delivery_stage = 'delivery_status_unknown'") || mig20261210.includes("THEN 'delivery_status_unknown'"));
+});
+
+test('15. Password validation & zero-cooldown on non-delivery rejections', () => {
+  // Too short & trivial weak passwords rejected without error masking
+  assert.equal(validateSignupPassword('short'), 'Password must be at least 8 characters long.');
+  assert.ok(validateSignupPassword('12345678'));
+  assert.ok(validateSignupPassword('password'));
+  assert.ok(validateSignupPassword('aaaaaaaa'));
+
+  // Valid >= 8 char passwords pass
+  assert.equal(validateSignupPassword('Nikhil123'), null);
+  assert.equal(validateSignupPassword('StrongPassword123!'), null);
+
+  // Per-email cooldown storage does not leak across different emails
+  const store = new Map();
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  };
+  try {
+    setOtpCooldown('signup', 60, 'first.user@gmail.com');
+    assert.ok(getRemainingOtpCooldown('signup', 'first.user@gmail.com') > 0);
+    assert.equal(getRemainingOtpCooldown('signup', 'second.user@gmail.com'), 0);
+    clearOtpCooldown('signup', 'first.user@gmail.com');
+    assert.equal(getRemainingOtpCooldown('signup', 'first.user@gmail.com'), 0);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+
+  // Gateway must not force 60s retryAfterSeconds on validation/already_registered errors
+  const gatewaySrc = fs.readFileSync('supabase/functions/auth-otp-gateway/index.ts', 'utf8');
+  assert.ok(!gatewaySrc.includes('mapped.retryAfterSeconds || 60'), 'Gateway must not default validation errors to 60s cooldown');
+  assert.ok(gatewaySrc.includes('isAlreadyRegisteredObfuscated'));
+  assert.ok(gatewaySrc.includes('validateSignupPassword'));
+
+  // Migration 20261217 releases cooldown & refunds hourly/IP counters on validation/already_registered failures
+  const mig20261217 = fs.readFileSync('supabase/migrations/20261217_fix_otp_validation_cooldown_rollback.sql', 'utf8');
+  assert.match(mig20261217, /DELETE FROM public\.security_rate_limits/);
+  assert.match(mig20261217, /'validation_error', 'already_registered', 'permanent_auth_error'/);
+  assert.match(mig20261217, /REVOKE ALL ON FUNCTION public\.finalize_otp_dispatch_log[\s\S]*FROM PUBLIC, anon, authenticated;/);
 });

@@ -31,6 +31,32 @@ const BLOCKED_DOMAINS = new Set([
 export const OTP_COOLDOWN_SECONDS = 60;
 const COOLDOWN_STORAGE_PREFIX = 'ef_otp_cd_v1';
 
+const COMMON_WEAK_PASSWORDS = new Set([
+  '12345678',
+  '123456789',
+  '1234567890',
+  'password',
+  'password1',
+  'password123',
+  'qwerty123',
+  'qwertyuiop',
+  '00000000',
+  '11111111',
+  'admin123',
+  'letmein1',
+]);
+
+export function validateSignupPassword(password: string): string | null {
+  if (!password || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  const normalized = password.trim().toLowerCase();
+  if (COMMON_WEAK_PASSWORDS.has(normalized) || /^(.)\1{7,}$/.test(password)) {
+    return 'Please choose a stronger password (avoid common or repeated-character passwords).';
+  }
+  return null;
+}
+
 export type OtpOperationType = 'signup' | 'resend_signup' | 'recovery';
 
 export function normalizeAuthEmail(email: string): string {
@@ -144,22 +170,17 @@ function getCooldownStorageKey(operation: OtpOperationType, email?: string): str
 export function getRemainingOtpCooldown(operation: OtpOperationType, email?: string): number {
   if (typeof window === 'undefined') return 0;
   try {
-    const keys = [getCooldownStorageKey(operation, email)];
-    if (email) {
-      keys.push(getCooldownStorageKey(operation));
-    }
-    let maxRemaining = 0;
+    const clean = normalizeAuthEmail(email || '');
+    const key = getCooldownStorageKey(operation, clean || undefined);
+    const expiresAt = Number(window.localStorage.getItem(key) || 0);
     const now = Date.now();
-    for (const k of keys) {
-      const expiresAt = Number(window.localStorage.getItem(k) || 0);
-      if (expiresAt > now) {
-        const secs = Math.ceil((expiresAt - now) / 1000);
-        if (secs > maxRemaining) maxRemaining = secs;
-      } else if (expiresAt > 0) {
-        window.localStorage.removeItem(k);
-      }
+    if (expiresAt > now) {
+      return Math.ceil((expiresAt - now) / 1000);
     }
-    return maxRemaining;
+    if (expiresAt > 0) {
+      window.localStorage.removeItem(key);
+    }
+    return 0;
   } catch {
     return 0;
   }
@@ -172,11 +193,22 @@ export function setOtpCooldown(
 ): void {
   if (typeof window === 'undefined' || seconds <= 0) return;
   try {
+    const clean = normalizeAuthEmail(email || '');
     const expiresAt = String(Date.now() + seconds * 1000);
-    window.localStorage.setItem(getCooldownStorageKey(operation), expiresAt);
-    if (email) {
-      window.localStorage.setItem(getCooldownStorageKey(operation, email), expiresAt);
+    window.localStorage.setItem(getCooldownStorageKey(operation, clean || undefined), expiresAt);
+  } catch {
+    // Ignore storage quota / private-mode restrictions
+  }
+}
+
+export function clearOtpCooldown(operation: OtpOperationType, email?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const clean = normalizeAuthEmail(email || '');
+    if (clean) {
+      window.localStorage.removeItem(getCooldownStorageKey(operation, clean));
     }
+    window.localStorage.removeItem(getCooldownStorageKey(operation));
   } catch {
     // Ignore storage quota / private-mode restrictions
   }

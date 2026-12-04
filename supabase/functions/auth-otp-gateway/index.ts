@@ -29,10 +29,36 @@ function getClientIp(req: Request): string {
   ).trim();
 }
 
+const COMMON_WEAK_PASSWORDS = new Set([
+  "12345678",
+  "123456789",
+  "1234567890",
+  "password",
+  "password1",
+  "password123",
+  "qwerty123",
+  "qwertyuiop",
+  "00000000",
+  "11111111",
+  "admin123",
+  "letmein1",
+]);
+
+function validateSignupPassword(password: string): string | null {
+  if (!password || password.length < 8) {
+    return "Password must be at least 8 characters long.";
+  }
+  const normalized = password.trim().toLowerCase();
+  if (COMMON_WEAK_PASSWORDS.has(normalized) || /^(.)\1{7,}$/.test(password)) {
+    return "Please choose a stronger password (avoid common or repeated-character passwords).";
+  }
+  return null;
+}
+
 function mapFriendlyAuthError(status: number, rawMessage: string, errorCode?: string): {
   userMessage: string;
   failureCategory: string;
-  retryAfterSeconds?: number;
+  retryAfterSeconds: number;
 } {
   const lower = `${rawMessage || ""} ${errorCode || ""}`.toLowerCase();
 
@@ -58,19 +84,26 @@ function mapFriendlyAuthError(status: number, rawMessage: string, errorCode?: st
     return {
       userMessage: "This email is already registered. Please sign in or use Google Login.",
       failureCategory: "already_registered",
+      retryAfterSeconds: 0,
     };
   }
 
-  if (lower.includes("password") && lower.includes("least")) {
+  if (
+    lower.includes("weak_password") ||
+    (lower.includes("password") && (lower.includes("least") || lower.includes("should") || lower.includes("must") || lower.includes("character") || lower.includes("weak")))
+  ) {
+    const cleanMsg = rawMessage.trim();
     return {
-      userMessage: "Password must be at least 8 characters long.",
+      userMessage: cleanMsg && cleanMsg.length <= 240 ? cleanMsg : "Password does not meet security requirements. Please use at least 8 characters.",
       failureCategory: "validation_error",
+      retryAfterSeconds: 0,
     };
   }
 
   return {
     userMessage: "Unable to send verification code right now. Please check your email address and try again.",
     failureCategory: "permanent_auth_error",
+    retryAfterSeconds: 0,
   };
 }
 
@@ -116,12 +149,16 @@ serve(async (req) => {
     const clientIp = getClientIp(req);
     const clientFp = `${clientIp}|${String(body?.clientFingerprint || "").slice(0, 64)}`;
 
-    if (action === "signup" && password.length < 8) {
-      return jsonResponse({
-        success: false,
-        reasonCode: "INVALID_PASSWORD",
-        error: "Password must be at least 8 characters long.",
-      }, 400);
+    if (action === "signup") {
+      const passwordErr = validateSignupPassword(password);
+      if (passwordErr) {
+        return jsonResponse({
+          success: false,
+          reasonCode: "INVALID_PASSWORD",
+          retryAfterSeconds: 0,
+          error: passwordErr,
+        }, 400);
+      }
     }
 
     // 1. Enforce authoritative Postgres guard (synthetic/domain block, QA isolation, 60s cooldown, hourly/IP rate limits, idempotency)
@@ -225,8 +262,12 @@ serve(async (req) => {
 
       return jsonResponse({
         success: false,
-        reasonCode: gotrueRes.status === 429 ? "PROVIDER_RATE_LIMIT" : "PROVIDER_DELIVERY_ERROR",
-        retryAfterSeconds: mapped.retryAfterSeconds || 60,
+        reasonCode: gotrueRes.status === 429
+          ? "PROVIDER_RATE_LIMIT"
+          : mapped.failureCategory === "validation_error"
+            ? "INVALID_PASSWORD"
+            : "PROVIDER_DELIVERY_ERROR",
+        retryAfterSeconds: mapped.retryAfterSeconds,
         logId: guard.log_id,
         error: mapped.userMessage,
       }, gotrueRes.status === 429 ? 429 : 400);
@@ -235,6 +276,32 @@ serve(async (req) => {
     const userObj = (parsed.user as Record<string, unknown> | undefined) ?? (parsed.id ? parsed : null);
     const sessionObj = (parsed.access_token ? parsed : (parsed.session as Record<string, unknown> | null)) ?? null;
     const messageId = typeof parsed.message_id === "string" ? parsed.message_id : null;
+    const isAlreadyRegisteredObfuscated =
+      action === "signup" &&
+      userObj !== null &&
+      Array.isArray((userObj as Record<string, unknown>).identities) &&
+      ((userObj as Record<string, unknown>).identities as unknown[]).length === 0;
+
+    if (isAlreadyRegisteredObfuscated) {
+      await supabaseAdmin.rpc("finalize_otp_dispatch_log", {
+        p_log_id: guard.log_id,
+        p_status: "provider_failed",
+        p_provider_message_id: null,
+        p_error_detail: "Email already registered (empty identities).",
+        p_failure_category: "already_registered",
+        p_retry_count: 0,
+      });
+
+      return jsonResponse({
+        success: true,
+        cooldownSeconds: 0,
+        logId: guard.log_id,
+        data: {
+          user: userObj,
+          session: sessionObj,
+        },
+      }, 200);
+    }
 
     await supabaseAdmin.rpc("finalize_otp_dispatch_log", {
       p_log_id: guard.log_id,

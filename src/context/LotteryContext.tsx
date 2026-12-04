@@ -2209,8 +2209,13 @@ export function LotteryProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const cooldownSecs = Number(result?.cooldownSeconds || OTP_COOLDOWN_SECONDS);
-      setOtpCooldown(action, cooldownSecs, cleanEmail);
+      const cooldownSecs =
+        typeof result?.cooldownSeconds === 'number'
+          ? Math.max(0, result.cooldownSeconds)
+          : OTP_COOLDOWN_SECONDS;
+      if (cooldownSecs > 0) {
+        setOtpCooldown(action, cooldownSecs, cleanEmail);
+      }
       return {
         ok: true,
         data: result?.data || { user: null, session: null },
