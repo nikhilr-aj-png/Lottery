@@ -3,6 +3,8 @@ package `in`.earnflow.core.admin
 import `in`.earnflow.core.model.AdminBroadcast
 import `in`.earnflow.core.model.AdminUserSummary
 import `in`.earnflow.core.model.LotteryEvent
+import `in`.earnflow.core.model.PlatformSettingRow
+import `in`.earnflow.core.model.ReferralEntry
 import `in`.earnflow.core.model.SupportTicket
 import `in`.earnflow.core.model.WinnerPayout
 import `in`.earnflow.core.model.WithdrawalRequest
@@ -380,7 +382,32 @@ class AdminRepository(private val supabase: SupabaseClient) {
         }
     }
 
-    suspend fun updatePlatformSettings(houseFeePercent: Double, minWithdrawal: Double, vipPrice1Month: Double): RpcActionResult {
+    suspend fun fetchPlatformSettingsRows(): List<PlatformSettingRow> {
+        return runCatching {
+            supabase.postgrest.from("platform_settings")
+                .select()
+                .decodeList<PlatformSettingRow>()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchAllReferralsAdmin(): List<ReferralEntry> {
+        return runCatching {
+            supabase.postgrest.from("user_referrals")
+                .select {
+                    order("created_at", Order.DESCENDING)
+                    limit(100)
+                }
+                .decodeList<ReferralEntry>()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun updatePlatformSettings(
+        houseFeePercent: Double,
+        minWithdrawal: Double,
+        maxWithdrawal: Double = 10000.0,
+        vipPrice1Month: Double,
+        resultsRetentionHours: Double = 1.0
+    ): RpcActionResult {
         return runCatching {
             val res = supabase.postgrest.rpc(
                 "admin_update_platform_settings_secure",
@@ -390,7 +417,9 @@ class AdminRepository(private val supabase: SupabaseClient) {
                         buildJsonObject {
                             put("houseFeePercent", houseFeePercent)
                             put("minWithdrawal", minWithdrawal)
+                            put("maxWithdrawal", maxWithdrawal)
                             put("vipMembershipPrice", vipPrice1Month)
+                            put("resultsRetentionHours", resultsRetentionHours)
                         }
                     )
                 }

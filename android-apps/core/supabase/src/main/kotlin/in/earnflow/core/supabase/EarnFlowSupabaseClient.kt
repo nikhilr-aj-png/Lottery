@@ -3,6 +3,7 @@ package `in`.earnflow.core.supabase
 import android.content.Context
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.FlowType
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
@@ -11,6 +12,10 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.serialization.json.Json
 
 object EarnFlowSupabaseClient {
+    const val USER_OAUTH_SCHEME = "in.earnflow.user"
+    const val USER_OAUTH_HOST = "login-callback"
+    const val USER_OAUTH_REDIRECT = "$USER_OAUTH_SCHEME://$USER_OAUTH_HOST"
+
     val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -27,6 +32,12 @@ object EarnFlowSupabaseClient {
                 sessionManager = EncryptedSessionManager(context, appNamespace)
                 autoLoadFromStorage = true
                 alwaysAutoRefresh = true
+                flowType = FlowType.PKCE
+                if (appNamespace == "user") {
+                    scheme = USER_OAUTH_SCHEME
+                    host = USER_OAUTH_HOST
+                    defaultRedirectUrl = USER_OAUTH_REDIRECT
+                }
             }
             install(Postgrest)
             install(Realtime)

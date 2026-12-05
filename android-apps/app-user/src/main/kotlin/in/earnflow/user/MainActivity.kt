@@ -1,5 +1,6 @@
 package `in`.earnflow.user
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,8 +13,13 @@ import `in`.earnflow.core.supabase.AuthRepository
 import `in`.earnflow.core.supabase.EarnFlowSupabaseClient
 import `in`.earnflow.core.supabase.UserLotteryRepository
 import `in`.earnflow.core.ui.EarnFlowTheme
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.handleDeeplinks
 
 class MainActivity : ComponentActivity() {
+    private lateinit var supabase: SupabaseClient
+    private lateinit var viewModel: UserViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -21,7 +27,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.parseColor("#07090D"))
         )
 
-        val supabase = EarnFlowSupabaseClient.create(applicationContext, "user")
+        supabase = EarnFlowSupabaseClient.create(applicationContext, "user")
         val authRepo = AuthRepository(supabase)
         val lotteryRepo = UserLotteryRepository(supabase)
 
@@ -31,11 +37,27 @@ class MainActivity : ComponentActivity() {
                 return UserViewModel(authRepo, lotteryRepo) as T
             }
         }
-        val viewModel = ViewModelProvider(this, factory)[UserViewModel::class.java]
+        viewModel = ViewModelProvider(this, factory)[UserViewModel::class.java]
+
+        supabase.handleDeeplinks(intent) {
+            viewModel.onOAuthSessionRestored()
+        }
 
         setContent {
             EarnFlowTheme {
                 UserAppRoot(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::supabase.isInitialized) {
+            supabase.handleDeeplinks(intent) {
+                if (::viewModel.isInitialized) {
+                    viewModel.onOAuthSessionRestored()
+                }
             }
         }
     }

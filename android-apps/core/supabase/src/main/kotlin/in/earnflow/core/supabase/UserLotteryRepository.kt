@@ -7,6 +7,8 @@ import `in`.earnflow.core.model.LotteryEvent
 import `in`.earnflow.core.model.LotteryTicket
 import `in`.earnflow.core.model.LotteryWallet
 import `in`.earnflow.core.model.PlatformSettingRow
+import `in`.earnflow.core.model.ReferralEntry
+import `in`.earnflow.core.model.ReferralRewardEntry
 import `in`.earnflow.core.model.SupportTicket
 import `in`.earnflow.core.model.UserNotification
 import `in`.earnflow.core.model.WalletLedgerEntry
@@ -323,6 +325,58 @@ class UserLotteryRepository(private val supabase: SupabaseClient) {
                     put("p_user_id", currentUid)
                 }
             )
+        }
+    }
+
+    suspend fun markAllNotificationsRead(walletAddress: String) {
+        val currentUid = uid() ?: return
+        runCatching {
+            supabase.postgrest.rpc(
+                "mark_all_notifications_read",
+                buildJsonObject {
+                    put("p_user_address", walletAddress)
+                    put("p_user_id", currentUid)
+                }
+            )
+        }
+    }
+
+    suspend fun fetchReferrals(): List<ReferralEntry> {
+        val currentUid = uid() ?: return emptyList()
+        return runCatching {
+            supabase.postgrest.from("user_referrals")
+                .select {
+                    filter { eq("referrer_id", currentUid) }
+                    order("created_at", Order.DESCENDING)
+                }
+                .decodeList<ReferralEntry>()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchReferralRewards(): List<ReferralRewardEntry> {
+        val currentUid = uid() ?: return emptyList()
+        return runCatching {
+            supabase.postgrest.from("referral_rewards")
+                .select {
+                    filter { eq("referrer_id", currentUid) }
+                    order("created_at", Order.DESCENDING)
+                }
+                .decodeList<ReferralRewardEntry>()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun checkDepositStatus(depositId: String): RpcActionResult {
+        return runCatching {
+            val res = supabase.functions.invoke(
+                function = "payment-api/check-deposit-status",
+                body = buildJsonObject { put("depositId", depositId) },
+                headers = Headers.build { append(HttpHeaders.ContentType, "application/json") }
+            )
+            val parsed = EarnFlowSupabaseClient.json.decodeFromString<JsonObject>(res.bodyAsText())
+            val status = parsed["status"]?.jsonPrimitive?.content ?: "waiting"
+            RpcActionResult(true, status, parsed)
+        }.getOrElse { err ->
+            RpcActionResult(false, err.message ?: "Unable to check status.")
         }
     }
 

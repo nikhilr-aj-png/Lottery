@@ -8,6 +8,8 @@ import `in`.earnflow.core.model.LeaderboardEntry
 import `in`.earnflow.core.model.LotteryEvent
 import `in`.earnflow.core.model.LotteryTicket
 import `in`.earnflow.core.model.LotteryWallet
+import `in`.earnflow.core.model.ReferralEntry
+import `in`.earnflow.core.model.ReferralRewardEntry
 import `in`.earnflow.core.model.SupportTicket
 import `in`.earnflow.core.model.UserNotification
 import `in`.earnflow.core.model.UserProfile
@@ -16,6 +18,7 @@ import `in`.earnflow.core.model.WalletLedgerEntry
 import `in`.earnflow.core.model.WithdrawalRequest
 import `in`.earnflow.core.supabase.AuthRepository
 import `in`.earnflow.core.supabase.UserLotteryRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +41,8 @@ data class UserUiState(
     val notifications: List<UserNotification> = emptyList(),
     val supportTickets: List<SupportTicket> = emptyList(),
     val leaderboard: List<LeaderboardEntry> = emptyList(),
+    val referrals: List<ReferralEntry> = emptyList(),
+    val referralRewards: List<ReferralRewardEntry> = emptyList(),
     val dailyReward: DailyRewardStatus = DailyRewardStatus(),
     val serverTimeOffsetMs: Long = 0L,
     val currentTimeMs: Long = System.currentTimeMillis(),
@@ -50,13 +55,20 @@ data class UserUiState(
     val recoveryStep: Int = 1,
     val recoveryPendingEmail: String = "",
     val otpCooldownSeconds: Int = 0,
+    val recoveryCooldownSeconds: Int = 0,
+    val usernameStatus: String = "idle", // "idle" | "checking" | "valid" | "invalid"
+    val usernameMsg: String = "",
+    val soundEnabled: Boolean = true,
     val vipPlans: List<VipPlanOption> = listOf(
         VipPlanOption("1_month", "1 Month VIP", 1, 25.0, 0),
         VipPlanOption("3_months", "3 Months VIP", 3, 67.5, 10),
         VipPlanOption("6_months", "6 Months VIP", 6, 120.0, 20),
         VipPlanOption("1_year", "1 Year VIP", 12, 210.0, 30)
     )
-)
+) {
+    val needsUsernameSetup: Boolean
+        get() = isAuthenticated && profile != null && !profile.usernameChosen
+}
 
 class UserViewModel(
     private val authRepo: AuthRepository,
@@ -68,6 +80,8 @@ class UserViewModel(
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
+
+    private var usernameCheckJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -81,10 +95,12 @@ class UserViewModel(
                 delay(1000L)
                 val now = System.currentTimeMillis() + _state.value.serverTimeOffsetMs
                 val cd = _state.value.otpCooldownSeconds
+                val rcd = _state.value.recoveryCooldownSeconds
                 _state.update {
                     it.copy(
                         currentTimeMs = now,
-                        otpCooldownSeconds = if (cd > 0) cd - 1 else 0
+                        otpCooldownSeconds = if (cd > 0) cd - 1 else 0,
+                        recoveryCooldownSeconds = if (rcd > 0) rcd - 1 else 0
                     )
                 }
             }
@@ -93,6 +109,11 @@ class UserViewModel(
 
     private fun toast(msg: String) {
         _messages.tryEmit(msg)
+    }
+
+    fun toggleSound() {
+        _state.update { it.copy(soundEnabled = !it.soundEnabled) }
+        toast(if (_state.value.soundEnabled) "Sound FX Enabled" else "Sound FX Muted")
     }
 
     private suspend fun syncServerTime() {
@@ -119,7 +140,9 @@ class UserViewModel(
                         deposits = emptyList(),
                         withdrawals = emptyList(),
                         notifications = emptyList(),
-                        supportTickets = emptyList()
+                        supportTickets = emptyList(),
+                        referrals = emptyList(),
+                        referralRewards = emptyList()
                     )
                 }
                 return@launch
@@ -136,6 +159,8 @@ class UserViewModel(
             val withdrawals = lotteryRepo.fetchWithdrawals().getOrDefault(emptyList())
             val notifications = lotteryRepo.fetchNotifications(walletAddr)
             val supportTickets = lotteryRepo.fetchSupportTickets()
+            val referrals = lotteryRepo.fetchReferrals()
+            val referralRewards = lotteryRepo.fetchReferralRewards()
             val daily = lotteryRepo.getDailyRewardStatus(walletAddr)
 
             _state.update {
@@ -151,6 +176,8 @@ class UserViewModel(
                     notifications = notifications,
                     supportTickets = supportTickets,
                     leaderboard = leaderboard,
+                    referrals = referrals,
+                    referralRewards = referralRewards,
                     dailyReward = daily
                 )
             }
@@ -161,13 +188,90 @@ class UserViewModel(
         _state.update { it.copy(authError = null) }
     }
 
-    fun signIn(email: String, password: String) {
+    fun resetUsernameCheck() {
+        usernameCheckJob?.cancel()
+        _state.update { it.copy(usernameStatus = "idle", usernameMsg = "") }
+    }
+
+    fun checkUsernameLive(raw: String, currentUsername: String? = null) {
+        usernameCheckJob?.cancel()
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            _state.update { it.copy(usernameStatus = "idle", usernameMsg = "") }
+            return
+        }
+        val clean = trimmed.replace(Regex("^@\\s*"), "").trim()
+        if (clean.isEmpty() || !Regex("^[a-zA-Z0-9_]+$").matches(clean)) {
+            _state.update {
+                it.copy(
+                    usernameStatus = "invalid",
+                    usernameMsg = "Only letters (a-z, A-Z), numbers (0-9), and underscore (_) are allowed"
+                )
+            }
+            return
+        }
+        if (clean.length < 3) {
+            _state.update {
+                it.copy(usernameStatus = "invalid", usernameMsg = "User ID must be at least 3 characters")
+            }
+            return
+        }
+        if (clean.length > 20) {
+            _state.update {
+                it.copy(usernameStatus = "invalid", usernameMsg = "User ID cannot exceed 20 characters")
+            }
+            return
+        }
+        if (!currentUsername.isNullOrBlank() && clean.equals(currentUsername, ignoreCase = true)) {
+            _state.update { it.copy(usernameStatus = "invalid", usernameMsg = "Current User ID") }
+            return
+        }
+
+        _state.update { it.copy(usernameStatus = "checking", usernameMsg = "Checking availability...") }
+        usernameCheckJob = viewModelScope.launch {
+            delay(350L)
+            val res = authRepo.checkUsernameAvailability(clean)
+            _state.update {
+                it.copy(
+                    usernameStatus = if (res.valid) "valid" else "invalid",
+                    usernameMsg = if (res.valid) "✓ User ID is available!" else res.message
+                )
+            }
+        }
+    }
+
+    fun signInWithGoogle() {
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true, authError = null) }
-            val res = authRepo.signInWithEmail(email, password)
+            val res = authRepo.signInWithGoogle()
+            _state.update { it.copy(isBusy = false) }
+            if (res.isFailure) {
+                _state.update {
+                    it.copy(authError = res.exceptionOrNull()?.message ?: "Google sign-in could not launch.")
+                }
+            }
+        }
+    }
+
+    fun onOAuthSessionRestored() {
+        viewModelScope.launch {
+            refreshAll()
+            toast("Signed in with Google! Welcome to EarnFlow.")
+        }
+    }
+
+    fun signIn(email: String, password: String) {
+        viewModelScope.launch {
+            val trimmed = email.trim()
+            if (trimmed.isEmpty() || password.isEmpty()) {
+                _state.update { it.copy(authError = "Please enter both email and password.") }
+                return@launch
+            }
+            _state.update { it.copy(isBusy = true, authError = null) }
+            val res = authRepo.signInWithEmail(trimmed, password)
             if (res.isSuccess) {
                 refreshAll()
-                toast("Welcome back to EarnFlow!")
+                toast("Welcome back! Successfully logged in.")
             } else {
                 _state.update {
                     it.copy(authError = res.exceptionOrNull()?.message ?: "Invalid email or password.")
@@ -180,28 +284,36 @@ class UserViewModel(
     fun requestSignup(email: String, username: String, password: String) {
         viewModelScope.launch {
             val cleanUsername = username.trim().replace(Regex("^@\\s*"), "")
+            val (emailValid, emailOrErr) = authRepo.validateOtpEmail(email)
+            if (!emailValid) {
+                _state.update { it.copy(authError = emailOrErr) }
+                return@launch
+            }
+            if (_state.value.usernameStatus != "valid") {
+                val availability = authRepo.checkUsernameAvailability(cleanUsername)
+                if (!availability.valid) {
+                    _state.update { it.copy(authError = availability.message) }
+                    return@launch
+                }
+            }
             if (password.length < 8) {
                 _state.update { it.copy(authError = "Password must be at least 8 characters long.") }
                 return@launch
             }
             _state.update { it.copy(isBusy = true, authError = null) }
-            val availability = authRepo.checkUsernameAvailability(cleanUsername)
-            if (!availability.valid) {
-                _state.update { it.copy(isBusy = false, authError = availability.message) }
-                return@launch
-            }
-            val res = authRepo.requestSignupOtp(email, password, cleanUsername)
+            val res = authRepo.requestSignupOtp(emailOrErr, password, cleanUsername)
             if (res.success) {
+                val nextCd = if (res.retryAfterSeconds > 0) res.retryAfterSeconds else res.cooldownSeconds.coerceAtLeast(60)
                 _state.update {
                     it.copy(
                         isBusy = false,
                         signupStep = 2,
-                        signupPendingEmail = email.trim().lowercase(),
+                        signupPendingEmail = emailOrErr,
                         signupPendingUsername = cleanUsername,
-                        otpCooldownSeconds = res.cooldownSeconds.coerceAtLeast(0)
+                        otpCooldownSeconds = nextCd
                     )
                 }
-                toast("Verification code sent to ${email.trim().lowercase()}.")
+                toast("Verification code sent to $emailOrErr. Check inbox or spam.")
             } else {
                 _state.update {
                     it.copy(
@@ -216,16 +328,21 @@ class UserViewModel(
 
     fun verifySignupOtp(otpCode: String) {
         viewModelScope.launch {
+            val token = otpCode.trim()
+            if (token.length < 6) {
+                _state.update { it.copy(authError = "Please enter the full 6-digit verification code.") }
+                return@launch
+            }
             _state.update { it.copy(isBusy = true, authError = null) }
             val res = authRepo.verifySignupOtp(
                 email = _state.value.signupPendingEmail,
-                token = otpCode,
+                token = token,
                 username = _state.value.signupPendingUsername
             )
             if (res.isSuccess) {
                 _state.update { it.copy(signupStep = 1, isBusy = false) }
                 refreshAll()
-                toast("Account created & verified!")
+                toast("Account successfully created & verified! Welcome to EarnFlow.")
             } else {
                 _state.update {
                     it.copy(
@@ -243,7 +360,8 @@ class UserViewModel(
             _state.update { it.copy(isBusy = true, authError = null) }
             val res = authRepo.resendSignupOtp(_state.value.signupPendingEmail)
             if (res.success) {
-                _state.update { it.copy(isBusy = false, otpCooldownSeconds = res.cooldownSeconds) }
+                val nextCd = if (res.retryAfterSeconds > 0) res.retryAfterSeconds else res.cooldownSeconds.coerceAtLeast(60)
+                _state.update { it.copy(isBusy = false, otpCooldownSeconds = nextCd) }
                 toast("New verification code sent.")
             } else {
                 _state.update {
@@ -261,48 +379,67 @@ class UserViewModel(
         _state.update { it.copy(signupStep = 1, authError = null) }
     }
 
+    fun resetRecoveryFlow() {
+        _state.update { it.copy(recoveryStep = 1, authError = null) }
+    }
+
     fun requestPasswordReset(email: String) {
         viewModelScope.launch {
+            val (emailValid, emailOrErr) = authRepo.validateOtpEmail(email)
+            if (!emailValid) {
+                _state.update { it.copy(authError = emailOrErr) }
+                return@launch
+            }
             _state.update { it.copy(isBusy = true, authError = null) }
-            val res = authRepo.requestPasswordResetOtp(email)
+            val res = authRepo.requestPasswordResetOtp(emailOrErr)
             if (res.success) {
+                val nextCd = if (res.retryAfterSeconds > 0) res.retryAfterSeconds else res.cooldownSeconds.coerceAtLeast(60)
                 _state.update {
                     it.copy(
                         isBusy = false,
                         recoveryStep = 2,
-                        recoveryPendingEmail = email.trim().lowercase(),
-                        otpCooldownSeconds = res.cooldownSeconds
+                        recoveryPendingEmail = emailOrErr,
+                        recoveryCooldownSeconds = nextCd
                     )
                 }
-                toast("Password reset OTP sent.")
+                toast("Password reset OTP sent to $emailOrErr.")
             } else {
                 _state.update {
                     it.copy(
                         isBusy = false,
                         authError = res.error ?: "Unable to send reset code.",
-                        otpCooldownSeconds = res.retryAfterSeconds
+                        recoveryCooldownSeconds = res.retryAfterSeconds
                     )
                 }
             }
         }
     }
 
-    fun completePasswordReset(otpCode: String, newPassword: String, onDone: () -> Unit) {
+    fun completePasswordReset(otpCode: String, newPassword: String, confirmPassword: String, onDone: () -> Unit) {
         viewModelScope.launch {
+            val cleanToken = otpCode.trim()
+            if (cleanToken.length < 6) {
+                _state.update { it.copy(authError = "Please enter the full 6-digit verification code.") }
+                return@launch
+            }
             if (newPassword.length < 8) {
                 _state.update { it.copy(authError = "New password must be at least 8 characters long.") }
+                return@launch
+            }
+            if (newPassword != confirmPassword) {
+                _state.update { it.copy(authError = "Passwords do not match. Please re-enter.") }
                 return@launch
             }
             _state.update { it.copy(isBusy = true, authError = null) }
             val res = authRepo.verifyRecoveryOtpAndResetPassword(
                 email = _state.value.recoveryPendingEmail,
-                token = otpCode,
+                token = cleanToken,
                 newPassword = newPassword
             )
             if (res.isSuccess) {
                 _state.update { it.copy(isBusy = false, recoveryStep = 1) }
                 refreshAll()
-                toast("Password updated! Signed in.")
+                toast("Password successfully reset! Welcome back.")
                 onDone()
             } else {
                 _state.update {
@@ -315,11 +452,32 @@ class UserViewModel(
         }
     }
 
+    fun savePermanentUsername(newUsername: String) {
+        viewModelScope.launch {
+            val clean = newUsername.trim().replace(Regex("^@\\s*"), "")
+            _state.update { it.copy(isBusy = true) }
+            val avail = authRepo.checkUsernameAvailability(clean)
+            if (!avail.valid) {
+                _state.update { it.copy(isBusy = false) }
+                toast(avail.message)
+                return@launch
+            }
+            val res = authRepo.updateUsername(clean)
+            _state.update { it.copy(isBusy = false) }
+            if (res.isSuccess) {
+                refreshAll()
+                toast("Player User ID @$clean saved!")
+            } else {
+                toast(res.exceptionOrNull()?.message ?: "Failed to update User ID.")
+            }
+        }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             authRepo.signOut()
             refreshAll()
-            toast("Signed out.")
+            toast("Signed out cleanly.")
         }
     }
 
@@ -330,24 +488,31 @@ class UserViewModel(
         }
     }
 
-    fun buyTicket(event: LotteryEvent, digits: String, onComplete: () -> Unit) {
+    fun buyTicketsBatch(event: LotteryEvent, digitsList: List<String>, onComplete: () -> Unit) {
         viewModelScope.launch {
-            val clean = digits.filter(Char::isDigit).padStart(4, '0').takeLast(4)
+            val cleanList = digitsList.map { it.filter(Char::isDigit).padStart(4, '0').takeLast(4) }.distinct()
+            if (cleanList.isEmpty()) return@launch
             _state.update { it.copy(isBusy = true) }
             val walletAddr = _state.value.wallet.address.ifBlank { _state.value.profile?.trc20Address.orEmpty() }
             val username = _state.value.profile?.username ?: _state.value.profile?.email ?: "Player"
-            val res = lotteryRepo.buyTickets(event.id, listOf(clean), walletAddr, username)
+            val res = lotteryRepo.buyTickets(event.id, cleanList, walletAddr, username)
             _state.update { it.copy(isBusy = false) }
             toast(res.message)
             if (res.success) {
                 refreshAll()
                 onComplete()
+            } else {
+                loadTakenTickets(event.id)
             }
         }
     }
 
     fun createDeposit(amount: Double) {
         viewModelScope.launch {
+            if (amount < 20.0 || amount > 500.0) {
+                toast("Deposit amount must be between 20 USDT and 500 USDT.")
+                return@launch
+            }
             _state.update { it.copy(isBusy = true) }
             val res = lotteryRepo.createDepositInvoice(amount)
             _state.update { it.copy(isBusy = false) }
@@ -407,7 +572,7 @@ class UserViewModel(
             _state.update { it.copy(isBusy = false) }
             if (res.isSuccess) {
                 refreshAll()
-                toast("TRC-20 address saved!")
+                toast("TRC-20 Wallet Address saved successfully!")
             } else {
                 toast(res.exceptionOrNull()?.message ?: "Failed to save address.")
             }
@@ -436,6 +601,14 @@ class UserViewModel(
         viewModelScope.launch {
             lotteryRepo.markNotificationRead(id, _state.value.wallet.address)
             refreshAll()
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            lotteryRepo.markAllNotificationsRead(_state.value.wallet.address)
+            refreshAll()
+            toast("All notifications marked as read.")
         }
     }
 }

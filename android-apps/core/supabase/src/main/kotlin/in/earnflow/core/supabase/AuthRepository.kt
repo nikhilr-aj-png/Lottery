@@ -5,6 +5,7 @@ import `in`.earnflow.core.model.UserProfile
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.functions.functions
@@ -53,6 +54,30 @@ class AuthRepository(private val supabase: SupabaseClient) {
             }
             fetchCurrentProfile().getOrNull()
         }
+    }
+
+    suspend fun signInWithGoogle(): Result<Unit> {
+        return runCatching {
+            supabase.auth.signInWith(
+                provider = Google,
+                redirectUrl = EarnFlowSupabaseClient.USER_OAUTH_REDIRECT
+            )
+            Unit
+        }
+    }
+
+    fun validateOtpEmail(rawEmail: String): Pair<Boolean, String> {
+        val clean = rawEmail.trim().lowercase()
+        val basicEmail = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")
+        if (!basicEmail.matches(clean)) return false to "Please enter a valid email address."
+        val domain = clean.substringAfter('@')
+        if (domain == "earnflow.in" || domain.endsWith(".earnflow.in")) {
+            return false to "Platform @earnflow.in emails cannot receive user OTP codes. Use a real inbox like Gmail."
+        }
+        if (domain.endsWith(".invalid") || domain.endsWith(".local") || domain.endsWith(".test") || domain.endsWith(".example")) {
+            return false to "Test/reserved domains cannot receive verification emails."
+        }
+        return true to clean
     }
 
     suspend fun signOut() {

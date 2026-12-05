@@ -6,6 +6,8 @@ import `in`.earnflow.core.admin.AdminRepository
 import `in`.earnflow.core.model.AdminBroadcast
 import `in`.earnflow.core.model.AdminUserSummary
 import `in`.earnflow.core.model.LotteryEvent
+import `in`.earnflow.core.model.PlatformSettingRow
+import `in`.earnflow.core.model.ReferralEntry
 import `in`.earnflow.core.model.SupportTicket
 import `in`.earnflow.core.model.UserProfile
 import `in`.earnflow.core.model.WinnerPayout
@@ -19,6 +21,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 data class AdminUiState(
     val authLoading: Boolean = true,
@@ -34,7 +39,14 @@ data class AdminUiState(
     val winnerPayouts: List<WinnerPayout> = emptyList(),
     val users: List<AdminUserSummary> = emptyList(),
     val supportTickets: List<SupportTicket> = emptyList(),
-    val broadcasts: List<AdminBroadcast> = emptyList()
+    val broadcasts: List<AdminBroadcast> = emptyList(),
+    val referrals: List<ReferralEntry> = emptyList(),
+    val platformSettingsRows: List<PlatformSettingRow> = emptyList(),
+    val houseFeePercent: Double = 5.0,
+    val minWithdrawal: Double = 5.0,
+    val maxWithdrawal: Double = 10000.0,
+    val vipPrice1Month: Double = 25.0,
+    val resultsRetentionHours: Double = 1.0
 )
 
 class AdminViewModel(
@@ -170,6 +182,15 @@ class AdminViewModel(
             val users = adminRepo.fetchAllUsers().getOrDefault(emptyList())
             val tickets = adminRepo.fetchAllSupportTickets().getOrDefault(emptyList())
             val broadcasts = adminRepo.fetchBroadcasts().getOrDefault(emptyList())
+            val referrals = adminRepo.fetchAllReferralsAdmin()
+            val settingsRows = adminRepo.fetchPlatformSettingsRows()
+
+            val globalObj = settingsRows.firstOrNull { it.key == "global" }?.value as? JsonObject
+            val houseFee = globalObj?.get("houseFeePercent")?.jsonPrimitive?.doubleOrNull ?: _state.value.houseFeePercent
+            val minWd = globalObj?.get("minWithdrawal")?.jsonPrimitive?.doubleOrNull ?: _state.value.minWithdrawal
+            val maxWd = globalObj?.get("maxWithdrawal")?.jsonPrimitive?.doubleOrNull ?: _state.value.maxWithdrawal
+            val vipPrice = globalObj?.get("vipMembershipPrice")?.jsonPrimitive?.doubleOrNull ?: _state.value.vipPrice1Month
+            val retention = globalObj?.get("resultsRetentionHours")?.jsonPrimitive?.doubleOrNull ?: _state.value.resultsRetentionHours
 
             _state.update {
                 it.copy(
@@ -178,7 +199,14 @@ class AdminViewModel(
                     winnerPayouts = payouts,
                     users = users,
                     supportTickets = tickets,
-                    broadcasts = broadcasts
+                    broadcasts = broadcasts,
+                    referrals = referrals,
+                    platformSettingsRows = settingsRows,
+                    houseFeePercent = houseFee,
+                    minWithdrawal = minWd,
+                    maxWithdrawal = maxWd,
+                    vipPrice1Month = vipPrice,
+                    resultsRetentionHours = retention
                 )
             }
         }
@@ -336,12 +364,19 @@ class AdminViewModel(
         }
     }
 
-    fun savePlatformSettings(houseFee: Double, minWithdrawal: Double, vipPrice: Double) {
+    fun savePlatformSettings(
+        houseFee: Double,
+        minWithdrawal: Double,
+        maxWithdrawal: Double,
+        vipPrice: Double,
+        retentionHours: Double
+    ) {
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true) }
-            val res = adminRepo.updatePlatformSettings(houseFee, minWithdrawal, vipPrice)
+            val res = adminRepo.updatePlatformSettings(houseFee, minWithdrawal, maxWithdrawal, vipPrice, retentionHours)
             _state.update { it.copy(isBusy = false) }
             toast(res.message)
+            if (res.success) refreshAdminData()
         }
     }
 }

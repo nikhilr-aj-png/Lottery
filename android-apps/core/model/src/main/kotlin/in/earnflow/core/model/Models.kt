@@ -20,6 +20,9 @@ data class UserProfile(
     @SerialName("vip_expires_at") val vipExpiresAt: String? = null,
     @SerialName("username_chosen") val usernameChosen: Boolean = false,
     @SerialName("username_change_count") val usernameChangeCount: Int = 0,
+    @SerialName("referral_code") val referralCode: String? = null,
+    @SerialName("vip_xp") val vipXp: Long = 0L,
+    @SerialName("vip_tier") val vipTier: String? = null,
     @SerialName("created_at") val createdAt: String? = null
 ) {
     val isAdminRole: Boolean
@@ -72,6 +75,7 @@ data class LotteryEvent(
     @SerialName("pause_reason") val pauseReason: String? = null,
     @SerialName("is_deleted") val isDeleted: Boolean = false,
     @SerialName("finalized_at") val finalizedAt: String? = null,
+    @SerialName("draw_executed_at") val drawExecutedAt: String? = null,
     @SerialName("scheduled_publish_at") val scheduledPublishAt: String? = null,
     @SerialName("is_published") val isPublished: Boolean = true,
     @SerialName("created_at") val createdAt: String? = null
@@ -194,9 +198,30 @@ data class UserNotification(
     val title: String = "",
     val message: String = "",
     val type: String = "info",
+    val category: String? = null,
+    @SerialName("thread_id") val threadId: String? = null,
+    @SerialName("link_url") val linkUrl: String? = null,
     @SerialName("action_url") val actionUrl: String? = null,
     @SerialName("is_read") val isRead: Boolean = false,
     @SerialName("is_cleared") val isCleared: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+data class ReferralEntry(
+    val id: String,
+    @SerialName("referred_user_id") val referredUserId: String? = null,
+    @SerialName("referred_username") val referredUsername: String? = null,
+    val status: String = "active",
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+data class ReferralRewardEntry(
+    val id: String,
+    val amount: Double = 0.0,
+    @SerialName("reward_type") val rewardType: String = "commission",
+    val description: String? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
 
