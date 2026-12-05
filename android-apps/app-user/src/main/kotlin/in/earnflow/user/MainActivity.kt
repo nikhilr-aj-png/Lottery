@@ -7,18 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import `in`.earnflow.core.supabase.AuthRepository
-import `in`.earnflow.core.supabase.EarnFlowSupabaseClient
-import `in`.earnflow.core.supabase.UserLotteryRepository
 import `in`.earnflow.core.ui.EarnFlowTheme
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.auth.handleDeeplinks
+import `in`.earnflow.core.ui.EarnFlowWebAppController
 
 class MainActivity : ComponentActivity() {
-    private lateinit var supabase: SupabaseClient
-    private lateinit var viewModel: UserViewModel
+    private val webController = EarnFlowWebAppController()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,25 +20,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.parseColor("#07090D"))
         )
 
-        supabase = EarnFlowSupabaseClient.create(applicationContext, "user")
-        val authRepo = AuthRepository(supabase)
-        val lotteryRepo = UserLotteryRepository(supabase)
-
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return UserViewModel(authRepo, lotteryRepo) as T
-            }
-        }
-        viewModel = ViewModelProvider(this, factory)[UserViewModel::class.java]
-
-        supabase.handleDeeplinks(intent) {
-            viewModel.onOAuthSessionRestored()
-        }
+        handleIncomingIntent(intent)
 
         setContent {
             EarnFlowTheme {
-                UserAppRoot(viewModel = viewModel)
+                UserAppRoot(controller = webController)
             }
         }
     }
@@ -53,12 +32,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (::supabase.isInitialized) {
-            supabase.handleDeeplinks(intent) {
-                if (::viewModel.isInitialized) {
-                    viewModel.onOAuthSessionRestored()
-                }
-            }
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val dataUri = intent?.data ?: return
+        if (dataUri.scheme.equals("in.earnflow.user", ignoreCase = true) &&
+            dataUri.host.equals("login-callback", ignoreCase = true)
+        ) {
+            webController.deliverDeepLink(dataUri.toString())
         }
     }
 }

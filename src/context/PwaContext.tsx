@@ -109,7 +109,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       }
     } catch {}
 
-    // 4. Register Service Worker cleanly (handle already-loaded document & cleanup)
+    // 4. Register Service Worker cleanly (handle already-loaded document & cleanup; skip in native Android WebView bundle)
+    const isNativeAndroidWebView =
+      typeof navigator !== 'undefined' &&
+      (navigator.userAgent.includes('EarnFlowApp') ||
+        window.location.hostname === 'appassets.earnflow.in' ||
+        Boolean((window as any).isEarnFlowApp) ||
+        Boolean((window as any).isNativeApp));
+
     try {
       for (const store of [window.sessionStorage, window.localStorage]) {
         for (const k of Object.keys(store)) {
@@ -120,7 +127,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       }
     } catch { }
     const registerServiceWorker = () => {
-      if (!('serviceWorker' in navigator)) return;
+      if (isNativeAndroidWebView || !('serviceWorker' in navigator)) return;
       navigator.serviceWorker
         .register('/sw.js', { updateViaCache: 'none' })
         .then((registration) => {

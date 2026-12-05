@@ -1483,6 +1483,10 @@ export function LotteryProvider({ children, appMode = 'user' }: { children: Reac
   // Detection for Native Android App vs Web Browser
   const [isNativeApp, setIsNativeApp] = useState(() => {
     if (typeof window === 'undefined') return false;
+    if (window.location.hostname === 'appassets.earnflow.in' || Boolean((window as any).EarnFlowAndroid)) {
+      try { sessionStorage.setItem('earnflow_in_native_app', 'true'); } catch {}
+      return true;
+    }
     if (sessionStorage.getItem('earnflow_in_native_app') === 'true') return true;
     if (window.location.search.includes('app=android') || window.location.search.includes('is_app=true')) {
       sessionStorage.setItem('earnflow_in_native_app', 'true');
@@ -1498,6 +1502,8 @@ export function LotteryProvider({ children, appMode = 'user' }: { children: Reac
   useEffect(() => {
     const checkApp = () => {
       const inApp = Boolean(
+        window.location.hostname === 'appassets.earnflow.in' ||
+        (window as any).EarnFlowAndroid ||
         sessionStorage.getItem('earnflow_in_native_app') === 'true' ||
         window.location.search.includes('app=android') ||
         window.location.search.includes('is_app=true') ||
@@ -1508,12 +1514,44 @@ export function LotteryProvider({ children, appMode = 'user' }: { children: Reac
       );
       if (inApp) {
         setIsNativeApp(true);
-        sessionStorage.setItem('earnflow_in_native_app', 'true');
+        try { sessionStorage.setItem('earnflow_in_native_app', 'true'); } catch {}
       }
     };
     checkApp();
+
+    // Native Android Google OAuth callback handler (Chrome Custom Tab -> Deep Link -> WebView)
+    (window as any).__earnflowHandleOAuthCallback = async (rawUrl: string) => {
+      try {
+        const parsed = new URL(rawUrl);
+        const code = parsed.searchParams.get('code');
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (!error) {
+            showToast('Signed in with Google!', 'success');
+          }
+          return;
+        }
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
+        if (accessToken && refreshToken) {
+          const { error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken
+          });
+          if (!error) {
+            showToast('Signed in with Google!', 'success');
+          }
+        }
+      } catch (err) {
+        console.error('Native OAuth callback error:', err);
+      }
+    };
+
     window.addEventListener('load', checkApp);
-    return () => window.removeEventListener('load', checkApp);
+    return () => {
+      window.removeEventListener('load', checkApp);
+    };
   }, []);
 
   const [platformSettings, setPlatformSettings] = useState(() => {
@@ -2372,6 +2410,20 @@ export function LotteryProvider({ children, appMode = 'user' }: { children: Reac
   };
 
   const loginWithGoogle = async () => {
+    const bridge = typeof window !== 'undefined' ? (window as any).EarnFlowAndroid : null;
+    if (bridge?.openExternalOAuth) {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: 'in.earnflow.user://login-callback',
+          skipBrowserRedirect: true
+        }
+      });
+      if (!error && data?.url) {
+        bridge.openExternalOAuth(data.url);
+      }
+      return { data, error };
+    }
     const res = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {

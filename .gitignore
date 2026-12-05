@@ -48,3 +48,4 @@ supabase/backup_*.json
 android-apps/.gradle/
 android-apps/**/build/
 android-apps/local.properties
+android-apps/**/src/main/assets/www/

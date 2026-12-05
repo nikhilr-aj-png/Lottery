@@ -52,7 +52,7 @@ export default function PromotionPage({ onBackToHome }: PromotionPageProps) {
   }, [profile?.referral_code, profile?.username, user?.id]);
 
   const referralLink = useMemo(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && window.location.hostname !== 'appassets.earnflow.in') {
       return `${window.location.origin}/?ref=${referralCode}`;
     }
     return `https://earnflow.in/?ref=${referralCode}`;

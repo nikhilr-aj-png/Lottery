@@ -12,7 +12,8 @@
     "lint": "oxlint",
     "test": "node --test scripts/verify_email_policy_and_gateway.mjs scripts/verify_auth_email_change_guard.mjs scripts/verify_email_outbox_implementation.mjs scripts/verify_historical_lottery_preservation.mjs scripts/verify_notification_broadcast_center.mjs scripts/verify_security_remediation_20261214.mjs scripts/verify_app_separation.mjs",
     "preview": "vite preview",
-    "preview:admin": "vite preview --config vite.admin.config.ts"
+    "preview:admin": "vite preview --config vite.admin.config.ts",
+    "android:sync": "node scripts/sync_android_www.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",
