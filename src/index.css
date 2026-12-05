@@ -345,3 +345,33 @@ body {
     height: calc(100dvh - 4rem);
   }
 }
+
+/* Smooth GPU-composited slide-over drawers for User & Admin mobile navigation */
+@keyframes ef-backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ef-drawer-slide-in {
+  from {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0.94;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.ef-backdrop-in {
+  animation: ef-backdrop-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ef-drawer-in {
+  animation: ef-drawer-slide-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}

@@ -188,7 +188,7 @@ export default function Navbar({
                 onClick={onToggleSidebar}
                 aria-expanded={isSidebarExpanded}
                 data-sidebar-toggle="true"
-                className="w-8 h-8 max-[359px]:w-7 max-[359px]:h-7 xs:w-8.5 xs:h-8.5 sm:w-9 sm:h-9 rounded-xl max-[359px]:rounded-lg bg-[#111827] hover:bg-[#151C2B] text-amber-400 hover:text-white flex items-center justify-center border border-[#1F2737] hover:border-amber-500/40 transition-colors cursor-pointer shrink-0 shadow-sm"
+                className="ef-touch-btn w-9 h-9 max-[359px]:w-8 max-[359px]:h-8 sm:w-9 sm:h-9 rounded-xl max-[359px]:rounded-lg bg-[#111827] hover:bg-[#151C2B] text-amber-400 hover:text-white flex items-center justify-center border border-[#1F2737] hover:border-amber-500/40 transition-colors cursor-pointer shrink-0 shadow-sm"
                 title="Toggle Casino Navigation"
                 aria-label="Toggle Casino Navigation"
               >

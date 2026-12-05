@@ -8,10 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.AssetManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.util.TypedValue
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
@@ -28,9 +30,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
+import androidx.core.view.ViewCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -74,6 +79,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -112,6 +118,7 @@ class EarnFlowWebAppController {
         mainHandler.post {
             val webView = attachedWebView
             if (webView != null && isPageLoaded) {
+                webView.onResume()
                 evaluateOAuthCallback(webView, cleaned)
             } else {
                 pendingDeepLinkUrl = cleaned
@@ -152,22 +159,43 @@ class EarnFlowWebAppController {
     }
 }
 
-private class EarnFlowJsBridge(private val context: Context) {
+private class EarnFlowJsBridge(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val contextRef = WeakReference(context)
+    private val appContext = context.applicationContext
 
     @JavascriptInterface
     fun openExternalOAuth(rawUrl: String?) {
         val url = rawUrl?.trim().orEmpty()
         if (!url.startsWith("https://") && !url.startsWith("http://")) return
         mainHandler.post {
-            openExternalUri(context, Uri.parse(url))
+            val launchCtx = contextRef.get() ?: appContext
+            val targetUri = Uri.parse(url)
+            val customTabsResult = runCatching {
+                val colorScheme = CustomTabColorSchemeParams.Builder()
+                    .setToolbarColor(0xFF0B0F19.toInt())
+                    .setNavigationBarColor(0xFF07090D.toInt())
+                    .build()
+                val customTabs = CustomTabsIntent.Builder()
+                    .setDefaultColorSchemeParams(colorScheme)
+                    .setShowTitle(true)
+                    .build()
+                customTabs.intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                if (launchCtx !is Activity) {
+                    customTabs.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                customTabs.launchUrl(launchCtx, targetUri)
+            }
+            if (customTabsResult.isFailure) {
+                openExternalUri(launchCtx, targetUri)
+            }
         }
     }
 
     @JavascriptInterface
     fun copyText(text: String?): Boolean {
         return runCatching {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 ?: return@runCatching false
             clipboard.setPrimaryClip(ClipData.newPlainText("EarnFlow", text ?: ""))
             true
@@ -306,7 +334,7 @@ fun EarnFlowWebAppScreen(
     splashSubtitle: String,
     isAdminTheme: Boolean = false,
     backgroundColor: Color = if (isAdminTheme) EarnFlowColors.SurfaceDark else EarnFlowColors.Background,
-    splashMinDurationMs: Long = 850L
+    splashMinDurationMs: Long = 320L
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -341,7 +369,15 @@ fun EarnFlowWebAppScreen(
     DisposableEffect(lifecycleOwner, webViewInstance) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> webViewInstance?.onResume()
+                Lifecycle.Event.ON_RESUME -> {
+                    webViewInstance?.let { wv ->
+                        wv.onResume()
+                        if (controller.isPageLoaded) {
+                            controller.flushPendingDeepLink(wv)
+                        }
+                        wv.evaluateJavascript("window.dispatchEvent(new Event('earnflow:app-resume'));", null)
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE -> {
                     webViewInstance?.onPause()
                     runCatching { CookieManager.getInstance().flush() }
@@ -406,6 +442,21 @@ fun EarnFlowWebAppScreen(
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
 
+                    // Exclude top-left 64dp header corner from Android back-gesture swipe interception
+                    val exclSizePx = TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP,
+                        64f,
+                        viewContext.resources.displayMetrics
+                    ).toInt()
+                    addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                        if (exclSizePx > 0 && v.width >= exclSizePx && v.height >= exclSizePx) {
+                            ViewCompat.setSystemGestureExclusionRects(
+                                v,
+                                listOf(Rect(0, 0, exclSizePx, exclSizePx))
+                            )
+                        }
+                    }
+
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -434,7 +485,7 @@ fun EarnFlowWebAppScreen(
                     }
 
                     addJavascriptInterface(
-                        EarnFlowJsBridge(viewContext.applicationContext),
+                        EarnFlowJsBridge(viewContext),
                         "EarnFlowAndroid"
                     )
 
@@ -610,7 +661,7 @@ fun EarnFlowWebAppScreen(
 
         AnimatedVisibility(
             visible = showSplash,
-            exit = fadeOut(animationSpec = tween(durationMillis = 280))
+            exit = fadeOut(animationSpec = tween(durationMillis = 200))
         ) {
             EarnFlowSplashScreen(
                 logoPainter = splashLogo,

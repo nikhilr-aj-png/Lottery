@@ -1523,15 +1523,32 @@ export function LotteryProvider({ children, appMode = 'user' }: { children: Reac
     (window as any).__earnflowHandleOAuthCallback = async (rawUrl: string) => {
       try {
         const parsed = new URL(rawUrl);
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+        const oauthError =
+          parsed.searchParams.get('error_description') ||
+          parsed.searchParams.get('error') ||
+          hashParams.get('error_description') ||
+          hashParams.get('error');
+        if (oauthError) {
+          const readableErr = oauthError.replace(/\+/g, ' ');
+          showToast(readableErr || 'Google sign-in failed.', 'error');
+          window.dispatchEvent(new CustomEvent('earnflow:oauth-error', { detail: { message: readableErr } }));
+          return;
+        }
+
         const code = parsed.searchParams.get('code');
         if (code) {
           const { error } = await supabase.auth.exchangeCodeForSession(code);
-          if (!error) {
-            showToast('Signed in with Google!', 'success');
+          if (error) {
+            showToast(error.message || 'Google sign-in failed.', 'error');
+            window.dispatchEvent(new CustomEvent('earnflow:oauth-error', { detail: { message: error.message } }));
+          } else {
+            setIsAuthModalOpen(false);
+            showToast('Welcome back! Signed in with Google.', 'success');
           }
           return;
         }
-        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+
         const accessToken = hashParams.get('access_token');
         const refreshToken = hashParams.get('refresh_token');
         if (accessToken && refreshToken) {
@@ -1539,12 +1556,22 @@ export function LotteryProvider({ children, appMode = 'user' }: { children: Reac
             access_token: accessToken,
             refresh_token: refreshToken
           });
-          if (!error) {
-            showToast('Signed in with Google!', 'success');
+          if (error) {
+            showToast(error.message || 'Google sign-in failed.', 'error');
+            window.dispatchEvent(new CustomEvent('earnflow:oauth-error', { detail: { message: error.message } }));
+          } else {
+            setIsAuthModalOpen(false);
+            showToast('Welcome back! Signed in with Google.', 'success');
           }
+          return;
         }
-      } catch (err) {
+
+        window.dispatchEvent(new Event('earnflow:app-resume'));
+      } catch (err: any) {
         console.error('Native OAuth callback error:', err);
+        const msg = err?.message || 'Unable to complete Google sign-in.';
+        showToast(msg, 'error');
+        window.dispatchEvent(new CustomEvent('earnflow:oauth-error', { detail: { message: msg } }));
       }
     };
 

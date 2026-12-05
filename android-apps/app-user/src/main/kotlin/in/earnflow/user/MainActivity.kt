@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import `in`.earnflow.core.ui.EarnFlowTheme
 import `in`.earnflow.core.ui.EarnFlowWebAppController
 
@@ -14,6 +15,7 @@ class MainActivity : ComponentActivity() {
     private val webController = EarnFlowWebAppController()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.parseColor("#0B0F19")),

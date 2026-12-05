@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLottery } from '../../../src/context/LotteryContext';
 import { useDocumentScrollLock } from '../../../src/utils/scrollLock';
 import ProvablyFairModal from '../../../src/components/ProvablyFairModal';
@@ -806,7 +807,7 @@ export default function AdminConsole({ onLogout, isSuperAdmin = false }: AdminCo
             onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
             aria-label={isMobileSidebarOpen ? 'Close admin navigation' : 'Open admin navigation'}
             aria-expanded={isMobileSidebarOpen}
-            className="md:hidden w-9 h-9 rounded-xl bg-[#141924] hover:bg-[#1b2232] border border-[#272a31] hover:border-amber-500/40 text-amber-400 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="ef-touch-btn md:hidden w-9 h-9 rounded-xl bg-[#141924] hover:bg-[#1b2232] border border-[#272a31] hover:border-amber-500/40 text-amber-400 flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             {isMobileSidebarOpen ? <X className="w-4.5 h-4.5" /> : <Menu className="w-4.5 h-4.5" />}
           </button>
@@ -878,10 +879,13 @@ export default function AdminConsole({ onLogout, isSuperAdmin = false }: AdminCo
       </header>
 
       {/* Mobile Navigation Drawer (< md: 320px, 375px, 425px) */}
-      {isMobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex overscroll-contain">
+      {isMobileSidebarOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9990] md:hidden flex overscroll-contain"
+          style={{ height: '100dvh' }}
+        >
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs touch-none"
+            className="fixed inset-0 bg-black/75 touch-none ef-backdrop-in"
             onClick={() => setIsMobileSidebarOpen(false)}
           />
           <aside
@@ -889,7 +893,7 @@ export default function AdminConsole({ onLogout, isSuperAdmin = false }: AdminCo
             aria-modal="true"
             data-testid="admin-mobile-drawer"
             aria-label="Admin Mobile Navigation Drawer"
-            className="relative z-10 w-[272px] max-w-[85vw] h-full max-h-[100dvh] bg-[#0b0e14] border-r border-amber-500/25 flex flex-col overscroll-contain shadow-2xl animate-in slide-in-from-left duration-200"
+            className="relative z-[9991] w-[276px] max-w-[85vw] h-full max-h-[100dvh] bg-[#0b0e14] border-r border-amber-500/25 flex flex-col overscroll-contain shadow-2xl ef-drawer-in"
           >
             <div className="shrink-0 px-4 py-3.5 border-b border-[#1f2737] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -905,7 +909,7 @@ export default function AdminConsole({ onLogout, isSuperAdmin = false }: AdminCo
                 type="button"
                 onClick={() => setIsMobileSidebarOpen(false)}
                 aria-label="Close admin sidebar drawer"
-                className="w-8 h-8 rounded-lg bg-[#141924] text-[#9b8f7c] hover:text-white border border-[#272a31] flex items-center justify-center cursor-pointer shrink-0"
+                className="ef-touch-btn w-9 h-9 rounded-lg bg-[#141924] text-[#9b8f7c] hover:text-white border border-[#272a31] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -970,7 +974,8 @@ export default function AdminConsole({ onLogout, isSuperAdmin = false }: AdminCo
               </button>
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Workspace Body: Sticky Tablet/Laptop Sidebar + Natural Document Scrolling Main Content */}

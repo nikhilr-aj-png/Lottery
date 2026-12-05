@@ -21,11 +21,16 @@ export default function AdminAuthGate({ onAuthenticated }: AdminAuthGateProps) {
   // Server-authoritative Admin & Super Admin Login via Supabase Auth + is_admin()/is_super_admin() RPCs
   const handleAccountLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setError('Please enter administrator email and password.');
+      return;
+    }
     setError('');
     setLoading(true);
 
     try {
-      const res = await loginWithEmail(email.trim(), password);
+      const res = await loginWithEmail(cleanEmail, password);
       if (res.error) throw res.error;
 
       const [{ data: isAdmin, error: admErr }, { data: isSuperAdmin, error: supErr }] = await Promise.all([
@@ -74,7 +79,7 @@ export default function AdminAuthGate({ onAuthenticated }: AdminAuthGateProps) {
           </div>
         )}
 
-        <form onSubmit={handleAccountLogin} className="space-y-3.5">
+        <form onSubmit={handleAccountLogin} noValidate className="space-y-3.5">
           <div>
             <label className="block text-xs text-[#9b8f7c] font-semibold mb-1">
               Administrator Email:

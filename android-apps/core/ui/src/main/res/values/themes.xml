@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.EarnFlow.User" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0F19</item>
+        <item name="android:statusBarColor">#0B0F19</item>
+        <item name="android:navigationBarColor">#07090D</item>
+    </style>
+
+    <style name="Theme.EarnFlow.User.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0B0F19</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <item name="windowSplashScreenIconBackgroundColor">#0B0F19</item>
+        <item name="postSplashScreenTheme">@style/Theme.EarnFlow.User</item>
+    </style>
+
+    <style name="Theme.EarnFlow.Admin" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#07090D</item>
+        <item name="android:statusBarColor">#07090D</item>
+        <item name="android:navigationBarColor">#07090D</item>
+    </style>
+
+    <style name="Theme.EarnFlow.Admin.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#07090D</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <item name="windowSplashScreenIconBackgroundColor">#07090D</item>
+        <item name="postSplashScreenTheme">@style/Theme.EarnFlow.Admin</item>
+    </style>
+</resources>

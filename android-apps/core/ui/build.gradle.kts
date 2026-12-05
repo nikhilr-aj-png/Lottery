@@ -37,6 +37,7 @@ dependencies {
     api(libs.androidx.compose.foundation)
     api(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.browser)
 
     testImplementation(libs.junit)
 }

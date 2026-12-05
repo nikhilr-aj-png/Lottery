@@ -33,6 +33,7 @@ export default function AuthModal() {
 
 function AuthModalContent() {
   const {
+    user,
     setIsAuthModalOpen,
     authMode,
     setAuthMode,
@@ -143,6 +144,39 @@ function AuthModalContent() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleCloseModal]);
 
+  // Auto-close AuthModal whenever authentication completes (e.g. Google OAuth deep link or Email/OTP sign-in)
+  useEffect(() => {
+    if (user) {
+      handleCloseModal();
+    }
+  }, [user, handleCloseModal]);
+
+  // Reset pending external OAuth spinner if user returns cleanly from Chrome Custom Tab without signing in
+  useEffect(() => {
+    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleAppResume = () => {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => {
+        setLoading(false);
+      }, 1200);
+    };
+    const handleOAuthError = (ev: Event) => {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      const custom = ev as CustomEvent<{ message?: string }>;
+      setLoading(false);
+      if (custom?.detail?.message) {
+        setErrorMsg(custom.detail.message);
+      }
+    };
+    window.addEventListener('earnflow:app-resume', handleAppResume);
+    window.addEventListener('earnflow:oauth-error', handleOAuthError);
+    return () => {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      window.removeEventListener('earnflow:app-resume', handleAppResume);
+      window.removeEventListener('earnflow:oauth-error', handleOAuthError);
+    };
+  }, []);
+
   // Resend OTP countdown timer for signup
   useEffect(() => {
     if (signupStep !== 2 || countdown <= 0) return;
@@ -215,6 +249,10 @@ function AuthModalContent() {
     const trimmedEmail = loginEmail.trim();
     if (!trimmedEmail || !loginPassword) {
       setErrorMsg('Please enter both email and password.');
+      return;
+    }
+    if (!trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
+      setErrorMsg('Please enter a valid email address.');
       return;
     }
 
@@ -514,9 +552,11 @@ function AuthModalContent() {
 
   // Handle Google OAuth Login
   const handleGoogleLogin = async () => {
+    setErrorMsg('');
     try {
       setLoading(true);
-      await loginWithGoogle();
+      const res: any = await loginWithGoogle();
+      if (res?.error) throw res.error;
     } catch (err: any) {
       setErrorMsg(err?.message || 'Google sign in failed');
       setLoading(false);
@@ -647,6 +687,7 @@ function AuthModalContent() {
                 id="auth-login-form"
                 name="login"
                 onSubmit={handleLoginSubmit}
+                noValidate
                 className="space-y-3"
               >
                 <div>
@@ -685,7 +726,6 @@ function AuthModalContent() {
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••••"
-                      minLength={8}
                       className="w-full bg-[#0b0e14] border border-[#232938] focus:border-[#ffd700] rounded-xl pl-10 pr-10 py-2 text-xs text-white outline-none transition-colors"
                       required
                     />
@@ -743,6 +783,7 @@ function AuthModalContent() {
                   id="auth-forgot-email-form"
                   name="forgot-password"
                   onSubmit={handleForgotStep1}
+                  noValidate
                   className="space-y-4"
                 >
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200/90 leading-relaxed">
@@ -804,6 +845,7 @@ function AuthModalContent() {
                   id="auth-forgot-reset-form"
                   name="reset-password"
                   onSubmit={handleForgotStep2}
+                  noValidate
                   className="space-y-3.5"
                 >
                   <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-300 leading-relaxed">
@@ -965,6 +1007,7 @@ function AuthModalContent() {
                 id="auth-signup-form"
                 name="signup"
                 onSubmit={handleSignupStep1}
+                noValidate
                 className="space-y-2.5"
               >
                 <div style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', height: 0, width: 0, overflow: 'hidden' }} aria-hidden="true">
@@ -1132,6 +1175,7 @@ function AuthModalContent() {
               id="auth-signup-otp-form"
               name="signup-otp"
               onSubmit={handleVerifyOtp}
+              noValidate
               className="space-y-4 pt-1"
             >
               <div className="p-3.5 rounded-xl bg-[#141924] border border-[#232938] text-center space-y-1">

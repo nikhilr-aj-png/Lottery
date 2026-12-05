@@ -1,4 +1,5 @@
 import React, { useEffect, type MutableRefObject } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Trophy,
   Award,
@@ -289,18 +290,21 @@ export default function Sidebar({
       </aside>
 
       {/* 2. Mobile/Tablet Slide-out Drawer (< 1024px when Top Navbar is visible) */}
-      {isOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden overscroll-contain">
+      {isOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9990] lg:hidden overscroll-contain"
+          style={{ height: '100dvh' }}
+        >
           <div
             onClick={onClose}
-            className="absolute inset-0 bg-black/80 backdrop-blur-sm touch-none animate-in fade-in duration-200"
+            className="absolute inset-0 bg-black/75 touch-none ef-backdrop-in"
           />
           <aside
             role="dialog"
             aria-modal="true"
             aria-label="Mobile Navigation Drawer"
             data-testid="user-mobile-drawer"
-            className="absolute top-0 bottom-0 left-0 w-[276px] sm:w-72 max-w-[88vw] h-full max-h-[100dvh] bg-[#0B0F19] border-r border-[#1F2737] shadow-2xl overscroll-contain animate-in slide-in-from-left duration-250 z-10 flex flex-col"
+            className="fixed top-0 bottom-0 left-0 w-[276px] sm:w-72 max-w-[85vw] h-full max-h-[100dvh] bg-[#0B0F19] border-r border-[#1F2737] shadow-2xl overscroll-contain ef-drawer-in z-[9991] flex flex-col"
           >
             <div className="flex items-center justify-between px-3 h-13 xs:h-14 border-b border-[#1F2737] shrink-0 bg-[#0B0F19]">
               <div
@@ -330,7 +334,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-lg bg-[#111827] hover:bg-[#151C2B] text-[#94A3B8] hover:text-white flex items-center justify-center border border-[#1F2737] hover:border-rose-400/40 transition-colors cursor-pointer shrink-0"
+                className="ef-touch-btn w-9 h-9 rounded-lg bg-[#111827] hover:bg-[#151C2B] text-[#94A3B8] hover:text-white flex items-center justify-center border border-[#1F2737] hover:border-rose-400/40 transition-colors cursor-pointer shrink-0"
                 title="Close Navigation"
                 aria-label="Close Navigation"
               >
@@ -342,7 +346,8 @@ export default function Sidebar({
               {renderSidebarBody(false, false)}
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
