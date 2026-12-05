@@ -110,18 +110,28 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     } catch {}
 
     // 4. Register Service Worker cleanly (handle already-loaded document & cleanup)
+    try {
+      for (const store of [window.sessionStorage, window.localStorage]) {
+        for (const k of Object.keys(store)) {
+          if (k.startsWith('earnflow_view_mode')) {
+            store.removeItem(k);
+          }
+        }
+      }
+    } catch { }
     const registerServiceWorker = () => {
       if (!('serviceWorker' in navigator)) return;
       navigator.serviceWorker
-        .register('/sw.js')
+        .register('/sw.js', { updateViaCache: 'none' })
         .then((registration) => {
           console.log('[PWA] Service Worker registered with scope:', registration.scope);
+          registration.update().catch(() => {});
           registration.onupdatefound = () => {
             const installingWorker = registration.installing;
             if (installingWorker) {
               installingWorker.onstatechange = () => {
                 if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                  console.log('[PWA] New content available; please refresh.');
+                  console.log('[PWA] New content available; activating update.');
                 }
               };
             }

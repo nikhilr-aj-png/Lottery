@@ -1,8 +1,6 @@
-// EarnFlow.In PWA Service Worker
-const CACHE_NAME = 'earnflow-pwa-v1';
+// EarnFlow.In User App PWA Service Worker
+const CACHE_NAME = 'earnflow-user-v2';
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
   '/manifest.webmanifest',
   '/favicon.png',
   '/favicon.svg',
@@ -13,7 +11,7 @@ const PRECACHE_ASSETS = [
   '/icons/apple-touch-icon.png'
 ];
 
-// Install Event - Pre-cache core shell
+// Install Event - Pre-cache non-code static icons and immediately take over
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
@@ -24,7 +22,7 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate Event - Clean up outdated caches & claim clients
+// Activate Event - Purge all legacy caches (including earnflow-pwa-v1) & claim clients
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
@@ -34,6 +32,7 @@ self.addEventListener('activate', (event) => {
             console.log('[SW] Clearing old cache:', name);
             return caches.delete(name);
           }
+          return undefined;
         })
       );
     }).then(() => self.clients.claim())
@@ -45,10 +44,12 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Bypass cache for Supabase backend API calls and non-GET requests
+  // Bypass cache for Supabase backend API calls, /api routes, and non-GET requests
   if (
     request.method !== 'GET' ||
+    url.origin !== self.location.origin ||
     url.hostname.includes('supabase.co') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/rest/v1') ||
     url.pathname.startsWith('/auth/v1') ||
     url.pathname.startsWith('/realtime/v1')
@@ -56,25 +57,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Handle SPA navigation: Network-first, fallback to /index.html cache
-  if (request.mode === 'navigate') {
+  // Never serve stale /admin URLs or cached HTML/JS/CSS bundles: always use Network-First
+  const isCodeOrDocument =
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.mjs') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.startsWith('/assets/');
+
+  if (isCodeOrDocument) {
     event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
-          }
-          return networkResponse;
-        })
+      fetch(request, { cache: 'no-store' })
+        .then((networkResponse) => networkResponse)
         .catch(() => {
-          return caches.match('/index.html');
+          if (request.mode === 'navigate') {
+            return caches.match('/index.html');
+          }
+          return caches.match(request);
         })
     );
     return;
   }
 
-  // Static assets (scripts, styles, images, fonts): Stale-While-Revalidate
+  // Non-code static assets (images, icons, fonts): Stale-While-Revalidate
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request)

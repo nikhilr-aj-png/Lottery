@@ -60,15 +60,15 @@ async function runVerification() {
   assert(appSrc.includes('path.startsWith(\'/admin\')'), 'App.tsx supports nested admin routes (/admin/referrals, /admin/spin-wheel)');
 
   // 8. Check AdminConsole.tsx & Sub-components
-  assert(existsSync('src/admin/ReferralsManagement.tsx'), 'src/admin/ReferralsManagement.tsx exists');
-  assert(existsSync('src/admin/SpinWheelManagement.tsx'), 'src/admin/SpinWheelManagement.tsx exists');
+  assert(existsSync('admin/src/console/ReferralsManagement.tsx'), 'admin/src/console/ReferralsManagement.tsx exists');
+  assert(existsSync('admin/src/console/SpinWheelManagement.tsx'), 'admin/src/console/SpinWheelManagement.tsx exists');
 
-  const adminConsoleSrc = readFileSync('src/admin/AdminConsole.tsx', 'utf8');
+  const adminConsoleSrc = readFileSync('admin/src/console/AdminConsole.tsx', 'utf8');
   assert(adminConsoleSrc.includes('ReferralsManagement') && adminConsoleSrc.includes('SpinWheelManagement'), 'AdminConsole imports both ReferralsManagement and SpinWheelManagement');
   assert(adminConsoleSrc.includes('Lottery Results Display Retention Period'), 'AdminConsole has Results Retention Duration settings');
   assert(adminConsoleSrc.includes('resultsRetentionHours'), 'AdminConsole binds resultsRetentionHours state');
 
-  const spinWheelMgmtSrc = readFileSync('src/admin/SpinWheelManagement.tsx', 'utf8');
+  const spinWheelMgmtSrc = readFileSync('admin/src/console/SpinWheelManagement.tsx', 'utf8');
   assert(spinWheelMgmtSrc.includes('tx_20261124020608_507547d0') && spinWheelMgmtSrc.includes('250.00'), 'SpinWheelManagement displays audited suspicious credit tx_20261124020608_507547d0');
   assert(spinWheelMgmtSrc.includes('isProbabilityValid') && spinWheelMgmtSrc.includes('handleNormalizeProbabilities'), 'SpinWheelManagement validates 100% segment probabilities');
 

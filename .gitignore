@@ -44,10 +44,7 @@ supabase/backup_*.json
 *.sln
 *.sw?
 
-# Flutter & Gradle caches
-earnflow_mobile/build/
-earnflow_mobile/.dart_tool/
-earnflow_mobile/.flutter-plugins
-earnflow_mobile/.flutter-plugins-dependencies
-earnflow_mobile/android/.gradle/
-earnflow_mobile/android/local.properties
+# Android Gradle & local build caches
+android-apps/.gradle/
+android-apps/**/build/
+android-apps/local.properties

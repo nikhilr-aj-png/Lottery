@@ -27,11 +27,11 @@ const migrationSql = fs.readFileSync(
   'utf8'
 );
 const adminBroadcastTsx = fs.readFileSync(
-  path.join(rootDir, 'src', 'admin', 'NotificationBroadcastCenter.tsx'),
+  path.join(rootDir, 'admin', 'src', 'console', 'NotificationBroadcastCenter.tsx'),
   'utf8'
 );
 const adminConsoleTsx = fs.readFileSync(
-  path.join(rootDir, 'src', 'admin', 'AdminConsole.tsx'),
+  path.join(rootDir, 'admin', 'src', 'console', 'AdminConsole.tsx'),
   'utf8'
 );
 const notificationsModalTsx = fs.readFileSync(

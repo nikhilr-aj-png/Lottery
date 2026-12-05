@@ -35,9 +35,10 @@ test('2. Standalone Admin App exists, enforces Admin/Super Admin server auth, an
   const adminMainTsx = fs.readFileSync(path.join(root, 'admin', 'src', 'main.tsx'), 'utf8');
   const adminHtml = fs.readFileSync(path.join(root, 'admin', 'index.html'), 'utf8');
   const adminRobots = fs.readFileSync(path.join(root, 'admin', 'public', 'robots.txt'), 'utf8');
-  const adminPortalTsx = fs.readFileSync(path.join(root, 'src', 'admin', 'AdminPortal.tsx'), 'utf8');
-  const adminGateTsx = fs.readFileSync(path.join(root, 'src', 'admin', 'AdminAuthGate.tsx'), 'utf8');
-  const adminConsoleTsx = fs.readFileSync(path.join(root, 'src', 'admin', 'AdminConsole.tsx'), 'utf8');
+  const adminPortalTsx = fs.readFileSync(path.join(root, 'admin', 'src', 'console', 'AdminPortal.tsx'), 'utf8');
+  const adminGateTsx = fs.readFileSync(path.join(root, 'admin', 'src', 'console', 'AdminAuthGate.tsx'), 'utf8');
+  const adminConsoleTsx = fs.readFileSync(path.join(root, 'admin', 'src', 'console', 'AdminConsole.tsx'), 'utf8');
+  assert.ok(!fs.existsSync(path.join(root, 'src', 'admin')), 'src/admin must not exist in User App source tree');
   const viteAdmin = fs.readFileSync(path.join(root, 'vite.admin.config.ts'), 'utf8');
   const vercelAdmin = fs.readFileSync(path.join(root, 'vercel.admin.json'), 'utf8');
 

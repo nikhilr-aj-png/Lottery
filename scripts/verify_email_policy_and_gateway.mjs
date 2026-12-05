@@ -369,10 +369,10 @@ test('13 & Static Policy Checks: Single Gmail identity, Support/Admin mailto & n
   const contactSrc = fs.readFileSync('src/pages/ContactPage.tsx', 'utf8');
   assert.ok(contactSrc.includes('validateOutboundEmailRecipient'), 'ContactPage must reuse centralized email guard');
 
-  const adminSrc = fs.readFileSync('src/admin/AdminConsole.tsx', 'utf8');
+  const adminSrc = fs.readFileSync('admin/src/console/AdminConsole.tsx', 'utf8');
   assert.ok(adminSrc.includes('validateOutboundEmailRecipient'), 'AdminConsole support reply must validate recipient');
 
-  const gateSrc = fs.readFileSync('src/admin/AdminAuthGate.tsx', 'utf8');
+  const gateSrc = fs.readFileSync('admin/src/console/AdminAuthGate.tsx', 'utf8');
   assert.ok(!gateSrc.includes('admin@earnflow.in'), 'AdminAuthGate placeholder should not suggest @earnflow.in mailbox');
 
   const mig20261210 = fs.readFileSync('supabase/migrations/20261210_email_policy_and_delivery_status_hardening.sql', 'utf8');

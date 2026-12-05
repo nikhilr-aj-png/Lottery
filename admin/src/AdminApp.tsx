@@ -1,6 +1,6 @@
 import React from 'react';
 import { LotteryProvider } from '../../src/context/LotteryContext';
-import AdminPortal from '../../src/admin/AdminPortal';
+import AdminPortal from './console/AdminPortal';
 import Toast from '../../src/components/Toast';
 import { ShieldAlert } from 'lucide-react';
 

@@ -36,7 +36,7 @@ async function verifyAll() {
   console.log('✓ PromotionPage.tsx is 100% focused on Referral Program without duplicate Spin Wheel');
 
   // 5. AdminConsole.tsx
-  const adminContent = fs.readFileSync('src/admin/AdminConsole.tsx', 'utf8');
+  const adminContent = fs.readFileSync('admin/src/console/AdminConsole.tsx', 'utf8');
   if (adminContent.includes("Active Games") && !adminContent.includes("Four-Digit Lottery")) {
     throw new Error('AdminConsole still has legacy Game Management!');
   }

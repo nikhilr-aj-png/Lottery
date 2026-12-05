@@ -28,11 +28,11 @@ const ticketModalTsx = fs.readFileSync(
   'utf8'
 );
 const adminAuthGateTsx = fs.readFileSync(
-  path.join(rootDir, 'src', 'admin', 'AdminAuthGate.tsx'),
+  path.join(rootDir, 'admin', 'src', 'console', 'AdminAuthGate.tsx'),
   'utf8'
 );
 const adminPortalTsx = fs.readFileSync(
-  path.join(rootDir, 'src', 'admin', 'AdminPortal.tsx'),
+  path.join(rootDir, 'admin', 'src', 'console', 'AdminPortal.tsx'),
   'utf8'
 );
 
